@@ -191,8 +191,9 @@ body{font-size:16px}
 @keyframes customReveal{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.custom-reveal{animation:none}}
 /* Horizontal ASCII landscape: each color band is a separate row in one aligned text grid. */
-.ascii-art{height:264px;isolation:isolate;background:linear-gradient(180deg,#152e43 0%,#315368 31%,#527f83 56%,#b4a978 100%);color:#d9e6ce}
-.ascii-art:before{content:"";position:absolute;inset:48px 0 28px;background:radial-gradient(ellipse at 68% 27%,#efc46d99 0%,#efc46d38 15%,transparent 37%);pointer-events:none;z-index:-1}
+.ascii-art{height:264px;isolation:isolate;background:#080f13;color:#b4c8c0}
+.ascii-art:before{content:none}
+.ascii-art canvas{position:absolute;inset:40px 10px 27px;width:calc(100% - 20px);height:calc(100% - 67px);display:block;image-rendering:auto}
 .ascii-flow{position:absolute!important;inset:50px 12px 32px!important;display:flex!important;flex-direction:column;justify-content:center;align-items:flex-start;width:auto!important;height:auto!important;margin:0!important;overflow:hidden!important;text-align:left!important;white-space:pre!important;font:600 clamp(5.5px,.66vw,8px)/1.12 var(--mono)!important;letter-spacing:.05px!important;color:inherit;}
 .ascii-flow-line{display:block;flex:0 0 auto;width:max-content;min-width:100%;white-space:pre;transform:translateX(var(--drift,0));animation:ascii-cascade 5.8s ease-in-out infinite alternate;}
 .ascii-flow-line:nth-child(3n){--drift:2px;animation-delay:-1.4s}
@@ -204,11 +205,11 @@ body{font-size:16px}
 .flow-shore{color:#d7bd77}
 .ascii-gold{color:#ffd47e;text-shadow:0 0 8px #ffd47e}
 .ascii-art .ascii-topline,.ascii-art .ascii-bottomline{z-index:2;color:#edf0dd;text-shadow:0 1px 4px #152d35}
-.ascii-art .ascii-live i{background:#f1c77d;box-shadow:0 0 8px #f1c77d}
+.ascii-art .ascii-live i{background:#78b69b;box-shadow:0 0 8px #78b69b}
 @keyframes ascii-cascade{from{transform:translateX(calc(var(--drift,0px) - 2px));opacity:.82}to{transform:translateX(calc(var(--drift,0px) + 2px));opacity:1}}
-@media(max-width:1120px){.ascii-flow{font-size:7px!important;inset-inline:6px!important}}
-@media(max-width:620px){.ascii-art{height:220px}.ascii-flow{font-size:5.5px!important;inset:44px 3px 28px!important}.ascii-topline{font-size:7px}.ascii-bottomline{font-size:7px}}
-@media(prefers-reduced-motion:reduce){.ascii-flow-line{animation:none;transform:translateX(var(--drift,0))}}
+@media(max-width:1120px){.ascii-art canvas{inset-inline:6px;width:calc(100% - 12px)}}
+@media(max-width:620px){.ascii-art{height:220px}.ascii-art canvas{inset:37px 3px 25px;width:calc(100% - 6px);height:calc(100% - 62px)}.ascii-topline{font-size:7px}.ascii-bottomline{font-size:7px}}
+@media(prefers-reduced-motion:reduce){.ascii-art canvas{image-rendering:pixelated}}
 /* Response selection spans the model-design grid and keeps multi-trait choices readable. */
 .settings-grid .response-select{grid-column:1/-1;display:grid;gap:6px}
 .response-select select[multiple]{min-height:82px;padding:5px 8px}

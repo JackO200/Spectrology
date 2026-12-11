@@ -12,9 +12,9 @@ Canopy is intentionally a small static site: the browser handles file parsing, a
 
 | Path | Purpose in this repository |
 | --- | --- |
-| [`index.html`](index.html) | Main new-run experience: upload controls, model settings, results containers, ASCII hero illustration, post-run custom-analysis handoff, and methods reading list. Element IDs connect the markup to `app.js`. |
+| [`index.html`](index.html) | Main new-run experience: upload controls, model settings, results containers, cycling ASCII landscape hero, post-run custom-analysis handoff, and methods reading list. Element IDs connect the markup to `app.js`. |
 | [`app.js`](app.js) | Browser application logic. Owns in-memory input/result state, CSV ingestion, ID matching and data-quality checks, spectral-axis interpretation, PLSR and validation, SVG plots, download exports, and interactive controls. Section comments and function docstrings identify the flow. |
-| [`styles.css`](styles.css) | Visual design system and responsive rules. The first block defines the shared shell and components; named later blocks style upload states, examples, run status, the paper carousel, accessibility/readability adjustments, and the layered ASCII art. |
+| [`styles.css`](styles.css) | Visual design system and responsive rules. The first block defines the shared shell and components; named later blocks style upload states, examples, run status, the paper carousel, accessibility/readability adjustments, and the animated ASCII landscape canvas. |
 | [`examples.html`](examples.html) | Separate practice/tutorial page for AraDiv, Norway PFTC6, source links, data caveats, and the synthetic interface demo. |
 | [`examples/aradiv/`](examples/aradiv/) | Small attributed CSV pair used for local practice, plus provenance and regeneration notes. These two CSVs are deliberate exceptions to the broad CSV ignore rule. |
 | [`examples/pftc6-norway/README.md`](examples/pftc6-norway/README.md) | Links and ecological/sampling context for larger Norway datasets; source files are not stored in this repository. |
