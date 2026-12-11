@@ -280,4 +280,20 @@ body{font-size:16px}
 .prediction-matrix th:last-child,.prediction-matrix td:last-child{border-right:0}
 .heatmap-legend i{background:linear-gradient(90deg,#db9e9d 0%,#f9f7f0 50%,#79a3cc 100%)}
 .heatmap-note a{color:#55775e;text-decoration:underline;text-underline-offset:2px}
+.correlation-table-scroll{max-height:min(68vh,680px);overflow:auto;margin-top:12px;border:1px solid #dfe5dc;border-radius:5px;background:#fff}
+.correlation-limit{margin:14px 0;padding:14px 16px;border:1px solid #e6e8dc;border-radius:4px;background:#f8f8f2;color:#69766b;font-size:12px;line-height:1.6}
+.correlation-matrix{width:max-content;min-width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
+.correlation-matrix th,.correlation-matrix td{border-right:1px dotted #aeb8ae;border-bottom:1px dotted #aeb8ae}
+.correlation-matrix thead th{position:sticky;top:0;z-index:3;width:128px;min-width:128px;height:156px;padding:0;background:#f3f5ef;color:#526257;vertical-align:bottom;text-align:left;font-size:11px}
+.correlation-matrix thead th span{display:inline-block;width:176px;margin-left:13px;transform:rotate(-48deg);transform-origin:bottom left;white-space:normal;line-height:1.25}
+.correlation-matrix thead .correlation-corner{position:sticky;left:0;z-index:5;width:190px;min-width:190px;padding:0 12px 9px;background:#f3f5ef;text-align:left;vertical-align:bottom;font:600 11px var(--sans)}
+.correlation-matrix tbody .correlation-band{position:sticky;left:0;z-index:1;width:190px;min-width:190px;max-width:190px;padding:6px 12px;overflow:hidden;background:#fff;color:#58695c;text-align:left;text-overflow:ellipsis;white-space:nowrap;font:10px var(--mono)}
+.correlation-matrix td{width:128px;min-width:128px;height:31px;padding:4px 8px;background:#fff;color:#26322c;text-align:center;font:11px var(--mono)}
+.correlation-matrix td.is-significant.is-positive{background:#dceadd;color:#315e48}
+.correlation-matrix td.is-significant.is-negative{background:#f3dfd2;color:#9c5733}
+.correlation-matrix td.is-strong{font-weight:700}
+.correlation-matrix td.correlation-unavailable{background:#fbfcfa}
+.correlation-matrix .correlation-domain th{position:sticky;left:0;z-index:2;padding:6px 12px;background:#edf2eb;color:#5d765f;text-align:left;font:600 9px var(--mono);letter-spacing:.7px;text-transform:uppercase}
+.correlation-matrix tr:last-child th,.correlation-matrix tr:last-child td{border-bottom:0}
+.correlation-matrix th:last-child,.correlation-matrix td:last-child{border-right:0}
 @media(max-width:620px){.results-lower .loading-plot{height:220px}.prediction-matrix th,.prediction-matrix td{padding:6px 8px}.prediction-matrix tbody th{width:130px;max-width:130px}}

@@ -2,8 +2,9 @@
 
 The UI sends parsed tables and explicit model settings to this module through
 Pyodide. This module owns complete-case alignment, PLSR/NIPALS, resampling,
-metrics, and optional Wold-style VIP scores. It can also be imported from a
-regular Python environment with NumPy installed.
+metrics, optional Wold-style VIP scores, and optional Pearson band–trait
+correlations. It can also be imported from a regular Python environment with
+NumPy installed.
 """
 
 from __future__ import annotations
@@ -148,6 +149,96 @@ def _metric(observed: np.ndarray, predicted: np.ndarray) -> dict[str, float | No
     }
 
 
+def _beta_fraction(a: float, b: float, x: float) -> float:
+    """Evaluate the continued fraction used by the regularized beta function."""
+    maximum_iterations, epsilon, floor = 200, 3e-14, 1e-300
+    qab, qap, qam = a + b, a + 1.0, a - 1.0
+    c = 1.0
+    d = 1.0 - qab * x / qap
+    if abs(d) < floor:
+        d = floor
+    d = 1.0 / d
+    result = d
+    for iteration in range(1, maximum_iterations + 1):
+        even = 2 * iteration
+        coefficient = iteration * (b - iteration) * x / ((qam + even) * (a + even))
+        d = 1.0 + coefficient * d
+        if abs(d) < floor:
+            d = floor
+        c = 1.0 + coefficient / c
+        if abs(c) < floor:
+            c = floor
+        d = 1.0 / d
+        result *= d * c
+        coefficient = -(a + iteration) * (qab + iteration) * x / ((a + even) * (qap + even))
+        d = 1.0 + coefficient * d
+        if abs(d) < floor:
+            d = floor
+        c = 1.0 + coefficient / c
+        if abs(c) < floor:
+            c = floor
+        d = 1.0 / d
+        delta = d * c
+        result *= delta
+        if abs(delta - 1.0) < epsilon:
+            break
+    return result
+
+
+def _regularized_beta(x: float, a: float, b: float) -> float:
+    """Compute the regularized incomplete beta without a SciPy dependency."""
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    factor = math.exp(
+        math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b)
+        + a * math.log(x) + b * math.log1p(-x)
+    )
+    if x < (a + 1.0) / (a + b + 2.0):
+        result = factor * _beta_fraction(a, b, x) / a
+    else:
+        result = 1.0 - factor * _beta_fraction(b, a, 1.0 - x) / b
+    return min(1.0, max(0.0, result))
+
+
+def _pearson_p_value(correlation: float, sample_count: int) -> float | None:
+    """Two-sided Pearson test p-value under the usual independent-pairs assumption."""
+    if sample_count < 3:
+        return None
+    absolute_r = min(1.0, abs(correlation))
+    if absolute_r >= 1.0:
+        return 0.0
+    degrees_freedom = sample_count - 2
+    return _regularized_beta(1.0 - absolute_r**2, degrees_freedom / 2.0, 0.5)
+
+
+def _correlation_matrix(x: np.ndarray, y: np.ndarray) -> dict[str, Any]:
+    """Pearson correlations for every raw spectral band and selected response."""
+    centered_x = x - x.mean(axis=0, keepdims=True)
+    centered_y = y - y.mean(axis=0, keepdims=True)
+    sum_x = np.sqrt(np.sum(centered_x**2, axis=0))
+    sum_y = np.sqrt(np.sum(centered_y**2, axis=0))
+    denominator = sum_x[:, None] * sum_y[None, :]
+    cross_products = centered_x.T @ centered_y
+    valid = denominator > 0
+    correlations = np.full(denominator.shape, np.nan, dtype=float)
+    correlations[valid] = np.clip(cross_products[valid] / denominator[valid], -1.0, 1.0)
+    p_values = [
+        [
+            _pearson_p_value(float(correlations[row, column]), len(x))
+            if valid[row, column] else None
+            for column in range(y.shape[1])
+        ]
+        for row in range(x.shape[1])
+    ]
+    return {
+        "r": [[float(value) if np.isfinite(value) else None for value in row] for row in correlations],
+        "p": p_values,
+        "n": int(len(x)),
+    }
+
+
 def _vip(model: dict[str, Any], response_index: int, predictor_count: int) -> list[float]:
     """Calculate response-specific Wold-style VIP scores (same formula as R script)."""
     if not model["components"]:
@@ -233,6 +324,13 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     y_rows = [traits_by_id[key] for key in matched_ids]
     x_raw = _finite_matrix(x_rows, x_columns, "spectral")
     y = _finite_matrix(y_rows, y_columns, "response")
+    correlation_matrix = None
+    if payload.get("correlation_enabled"):
+        cell_count = x_raw.shape[1] * y.shape[1]
+        correlation_matrix = (
+            {"omitted": True, "cells": int(cell_count), "maximum_cells": 50_000}
+            if cell_count > 50_000 else _correlation_matrix(x_raw, y)
+        )
     x = _preprocess(x_raw, payload["preprocess"])
 
     sample_count, predictor_count = x.shape
@@ -330,5 +428,7 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
         "vipEnabled": vip_enabled,
         "heatmapEnabled": bool(payload["heatmap_enabled"]),
         "vipScores": [_vip(final_model, index, predictor_count) for index in range(len(y_columns))] if vip_enabled else None,
+        "correlationMatrix": correlation_matrix,
+        "correlationEnabled": bool(payload.get("correlation_enabled")),
         "id": id_column,
     }
