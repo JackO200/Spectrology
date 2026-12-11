@@ -1,2 +1,0 @@
-# Dependency for running/importing analysis.py in a regular Python environment.
-numpy>=1.24
