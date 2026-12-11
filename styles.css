@@ -312,3 +312,68 @@ body{font-size:16px}
 .correlation-matrix tr:last-child th,.correlation-matrix tr:last-child td{border-bottom:0}
 .correlation-matrix th:last-child,.correlation-matrix td:last-child{border-right:0}
 @media(max-width:620px){.results-lower .loading-plot{height:220px}.prediction-matrix th,.prediction-matrix td{padding:6px 8px}.prediction-matrix tbody th{width:130px;max-width:130px}}
+
+/* Scientific SVG plots use the full card width; chart geometry is redrawn from
+   measured host sizes in app.js, so the viewBox and axis spacing follow resizes. */
+.plot-area,.loading-plot{width:100%;min-width:0}
+.plot-area svg,.loading-plot svg{display:block;width:100%;height:100%;max-width:none}
+.mean-spectrum-card .plot-area{height:clamp(220px,28vw,360px)}
+.prediction-card .plot-area{width:100%;height:clamp(250px,32vw,400px);display:block}
+.prediction-card .plot-area svg{width:100%;height:100%;max-width:none;overflow:visible}
+.results-lower .loading-plot{height:clamp(200px,25vw,320px);overflow:visible}
+@media(max-width:620px){
+  .mean-spectrum-card .plot-area{height:clamp(210px,62vw,280px)}
+  .prediction-card .plot-area{height:clamp(250px,82vw,330px)}
+  .results-lower .loading-plot{height:clamp(200px,70vw,260px)}
+}
+
+/* Keep the input explainer centered over its controls and the PLSR note with the reading list. */
+.workflow-layout{grid-template-columns:minmax(0,1fr)}
+.workflow-guide{width:min(100%,860px);margin:0 auto 14px;text-align:center}
+.workflow-guide .table-preview{width:min(100%,660px);margin:13px auto}
+.workflow-guide>.text-link{display:inline-block}
+.reading-method{width:min(100%,1100px);margin:0 auto 22px;display:grid;grid-template-columns:auto minmax(130px,.7fr) minmax(220px,1.2fr) minmax(220px,1fr);align-items:center;gap:14px 20px}
+.reading-method>p{margin:0}
+.reading-method .method-foot{grid-column:2/-1;margin-top:-8px}
+
+/* Matrices keep readable cell sizes and expose independent horizontal and vertical scrolling. */
+.correlation-heatmap,.prediction-heatmap{width:100%;min-width:0;max-width:100%}
+.correlation-table-scroll,.prediction-matrix-scroll{display:block;width:100%;max-width:100%;overflow-x:auto;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-x pan-y;scrollbar-gutter:stable}
+.correlation-table-scroll{max-height:min(68vh,680px)}
+.correlation-matrix{width:max-content;min-width:max-content}
+.prediction-matrix-scroll{max-height:min(68vh,680px)}
+.prediction-matrix{width:max-content;min-width:520px}
+.prediction-matrix thead th:first-child{position:sticky;left:0;z-index:4;background:#f4f6f1}
+.correlation-matrix td.correlation-filtered{background:#fbfcfa;color:transparent}
+.correlation-filter-picker{display:flex;align-items:center;gap:8px;color:#758176;font-size:11px;white-space:nowrap}
+.correlation-filter-picker select{border:1px solid #e5e9e3;border-radius:4px;background:#fbfcfa;padding:7px 9px;color:#526055;font-size:11px}
+
+/* VIP is now a response-aware band summary; marks share its selected response with the spectrum. */
+.vip-summary-intro{margin:8px 0 12px;color:#7f8b80;font-size:12px;line-height:1.55}
+.vip-summary{display:grid;gap:10px;min-width:0}
+.vip-summary-head{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#526257;font-size:12px}
+.vip-summary-head strong{color:#315e48}
+.vip-summary-head span{color:#879187;font-size:11px}
+.vip-band-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:7px}
+.vip-band-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;padding:9px 10px;border:1px solid #e5eae2;border-radius:4px;background:#f9fbf8;min-width:0}
+.vip-band-item>span{overflow:hidden;color:#526257;font:10px var(--mono);text-overflow:ellipsis;white-space:nowrap}
+.vip-band-item small{color:#89958a;font:9px var(--mono)}
+.vip-band-item b{grid-column:2;grid-row:1/3;align-self:center;color:#315e48;font:600 12px var(--mono)}
+.vip-summary-foot{margin:0;color:#889389;font-size:11px;line-height:1.5}
+.metadata-model-table{margin-top:10px}
+.spectrum-vip-legend{display:inline-flex;align-items:center;gap:5px;color:#8c654c}
+.spectrum-vip-legend[hidden]{display:none}
+.spectrum-vip-legend i{display:inline-block;width:12px;height:10px;border:1px solid #c47b50;background:#c47b5022}
+
+@media(max-width:850px){
+  .reading-method{grid-template-columns:auto 1fr;align-items:start}
+  .reading-method>p,.reading-method .method-flow,.reading-method .method-foot{grid-column:2}
+}
+@media(max-width:620px){
+  .reading-method{grid-template-columns:1fr;gap:10px}
+  .reading-method>p,.reading-method .method-flow,.reading-method .method-foot{grid-column:1}
+  .reading-method .method-foot{margin-top:0}
+  .vip-summary-head{align-items:flex-start;flex-direction:column}
+  .vip-band-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .correlation-filter-picker{align-items:flex-start;flex-direction:column;white-space:normal}
+}
