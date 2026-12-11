@@ -212,6 +212,7 @@ body{font-size:16px}
 @media(prefers-reduced-motion:reduce){.ascii-art canvas{image-rendering:pixelated}}
 /* Response selection spans the model-design grid and keeps multi-trait choices readable. */
 .settings-grid .response-select{grid-column:1/-1;display:grid;gap:6px}
+.settings-grid .metadata-select{grid-column:1/-1;display:grid;gap:6px}
 .response-select select[multiple]{min-height:82px;padding:5px 8px}
 .response-select option{padding:3px 5px}
 
@@ -225,17 +226,25 @@ body{font-size:16px}
 .settings-grid>*{min-width:0}
 .settings-grid select,.settings-grid input{max-width:100%}
 .response-select{min-width:0;border:1px solid #e5e9e3;border-radius:5px;padding:10px;background:#fbfcfa}
+.metadata-select{min-width:0;border:1px solid #e5e9e3;border-radius:5px;padding:10px;background:#fbfcfa}
 .response-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .response-actions{display:flex;gap:6px}
 .response-action{border:1px solid #dce4db;border-radius:4px;background:#fff;color:#48674e;padding:5px 8px;font:500 11px var(--sans);cursor:pointer}
 .response-action:hover{border-color:#91a995;background:#f2f7f0}
 .response-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:5px 9px;max-height:180px;overflow:auto;margin-top:8px;padding:2px}
+.metadata-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:5px 9px;max-height:220px;overflow:auto;margin-top:8px;padding:2px}
 .response-option{display:flex;align-items:center;gap:8px;min-width:0;padding:7px 9px;border:1px solid #e7ebe4;border-radius:4px;background:#fff;color:#516256;font-size:12px;line-height:1.35;cursor:pointer}
 .response-option:hover{border-color:#b9cbb8;background:#f5f8f3}
 .response-option input{flex:0 0 auto;width:15px;height:15px;margin:0;accent-color:#477653}
 .response-option span{min-width:0;overflow-wrap:anywhere}
 .response-empty{padding:7px 2px;color:#89958a;font-size:12px}
+.metadata-option{display:grid;grid-template-columns:15px minmax(0,1fr) minmax(105px,130px);align-items:center;gap:8px;min-width:0;padding:6px 8px;border:1px solid #e7ebe4;border-radius:4px;background:#fff;color:#516256;font-size:12px;line-height:1.35;cursor:pointer}
+.metadata-option:hover{border-color:#b9cbb8;background:#f5f8f3}
+.metadata-option input{width:15px;height:15px;margin:0;accent-color:#477653}
+.metadata-option .metadata-name{min-width:0;overflow-wrap:anywhere}
+.metadata-option select{width:100%;min-width:0;padding:5px 6px;border:1px solid #e5e9e3;border-radius:4px;background:#fbfcfa;color:#526055;font-size:11px}
 .response-select .field-hint{margin-top:7px}
+.metadata-select .field-hint{margin-top:7px}
 @media(max-width:1120px){.workflow-layout{grid-template-columns:minmax(0,1fr) 230px}.input-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.input-grid{grid-template-columns:minmax(0,1fr)}.settings-grid{grid-template-columns:minmax(0,1fr)}.response-select{grid-column:1!important}}
 
@@ -268,6 +277,12 @@ body{font-size:16px}
 .results-lower .interpret-card{min-width:0}
 .results-lower .loading-plot{height:clamp(220px,24vw,300px);overflow:visible;margin-top:12px}
 .results-lower .loading-plot svg{overflow:visible}
+.metadata-model-table{margin-top:10px}
+.metadata-score-heading{margin-bottom:6px;color:#718075;font:500 10px var(--mono);letter-spacing:.3px}
+.metadata-score-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:4px 12px;max-height:220px;overflow:auto;padding:1px 4px 1px 1px}
+.metadata-score-list>div{display:flex;justify-content:space-between;align-items:center;gap:12px;min-width:0;padding:5px 8px;border:1px solid #e8ece6;border-radius:3px;background:#fbfcfa;font-size:11px}
+.metadata-score-list span{min-width:0;overflow:hidden;color:#627164;text-overflow:ellipsis;white-space:nowrap}
+.metadata-score-list b{flex:0 0 auto;color:#315e48;font:600 10px var(--mono)}
 
 /* The value matrix echoes ecological correlation heatmaps while labeling its own scale. */
 .prediction-matrix-scroll{max-height:min(62vh,560px);overflow:auto;margin-top:12px;border:1px solid #dfe5dc;border-radius:5px}

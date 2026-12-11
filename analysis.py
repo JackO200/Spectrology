@@ -239,6 +239,52 @@ def _correlation_matrix(x: np.ndarray, y: np.ndarray) -> dict[str, Any]:
     }
 
 
+def _encode_metadata(
+    rows: list[dict[str, Any]], specifications: list[dict[str, str]]
+) -> tuple[np.ndarray, list[str]]:
+    """Expand chosen numeric and categorical metadata into numeric design columns."""
+    columns: list[np.ndarray] = []
+    labels: list[str] = []
+    for specification in specifications:
+        name, kind = specification["column"], specification["kind"]
+        values = [str(row[name]).strip() for row in rows]
+        if kind == "numeric":
+            try:
+                columns.append(np.asarray([float(value) for value in values], dtype=float))
+            except ValueError as error:
+                raise ValueError(f"Additional predictor {name!r} is marked numeric but contains nonnumeric values.") from error
+            labels.append(name)
+            continue
+        levels = sorted(set(values))
+        if len(levels) > 250:
+            raise ValueError(f"Categorical predictor {name!r} has {len(levels)} levels; select a lower-cardinality field or recode it first (maximum 250).")
+        for level in levels:
+            columns.append(np.asarray([1.0 if value == level else 0.0 for value in values]))
+            labels.append(f"{name} = {level}")
+    if not columns:
+        return np.empty((len(rows), 0), dtype=float), labels
+    return np.column_stack(columns), labels
+
+
+def _scale_metadata_with_training(
+    train: np.ndarray, test: np.ndarray, spectral_count: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """Standardize only auxiliary predictors using statistics from each training fold."""
+    if train.shape[1] == spectral_count:
+        return train, test
+    train_metadata = train[:, spectral_count:]
+    test_metadata = test[:, spectral_count:]
+    means = train_metadata.mean(axis=0)
+    scales = train_metadata.std(axis=0, ddof=1) if len(train_metadata) > 1 else np.ones(train_metadata.shape[1])
+    scales[~np.isfinite(scales) | (scales < 1e-12)] = 1.0
+    standardized_train = (train_metadata - means) / scales
+    standardized_test = (test_metadata - means) / scales
+    return (
+        np.column_stack((train[:, :spectral_count], standardized_train)),
+        np.column_stack((test[:, :spectral_count], standardized_test)),
+    )
+
+
 def _vip(model: dict[str, Any], response_index: int, predictor_count: int) -> list[float]:
     """Calculate response-specific Wold-style VIP scores (same formula as R script)."""
     if not model["components"]:
@@ -294,8 +340,10 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     id_column = payload["id"]
     x_columns = payload["x_columns"]
     y_columns = payload["y_columns"]
+    metadata_predictors = payload.get("metadata_predictors", [])
+    metadata_columns = [item["column"] for item in metadata_predictors]
     group_column = payload.get("group_column") or None
-    required_spectra = [id_column, *x_columns]
+    required_spectra = [id_column, *x_columns, *metadata_columns]
     required_traits = [id_column, *y_columns, *([group_column] if group_column else [])]
 
     blank_spectra_ids = sum(_missing(row.get(id_column)) for row in spectra["data"])
@@ -324,6 +372,7 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     y_rows = [traits_by_id[key] for key in matched_ids]
     x_raw = _finite_matrix(x_rows, x_columns, "spectral")
     y = _finite_matrix(y_rows, y_columns, "response")
+    metadata_raw, metadata_labels = _encode_metadata(x_rows, metadata_predictors)
     correlation_matrix = None
     if payload.get("correlation_enabled"):
         cell_count = x_raw.shape[1] * y.shape[1]
@@ -331,9 +380,12 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
             {"omitted": True, "cells": int(cell_count), "maximum_cells": 50_000}
             if cell_count > 50_000 else _correlation_matrix(x_raw, y)
         )
-    x = _preprocess(x_raw, payload["preprocess"])
+    spectral_x = _preprocess(x_raw, payload["preprocess"])
+    x = np.column_stack((spectral_x, metadata_raw)) if metadata_raw.shape[1] else spectral_x
 
     sample_count, predictor_count = x.shape
+    spectral_count = len(x_columns)
+    predictor_labels = [*x_columns, *metadata_labels]
     group_values = [str(row[group_column]).strip() for row in y_rows] if group_column else [""] * sample_count
     unique_groups = set(group_values) if group_column else set()
     if group_column and len(unique_groups) < 2:
@@ -363,6 +415,7 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
             x_train = x[train_indices]
             y_train = y[train_indices]
             x_test = x[held_indices]
+            x_train, x_test = _scale_metadata_with_training(x_train, x_test, spectral_count)
             if payload["preprocess"] == "center":
                 means = x_train.mean(axis=0)
                 x_train = x_train - means
@@ -388,7 +441,9 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     best_component_index = int(np.argmin(average_rmse))
     best_components = best_component_index + 1
     best_predictions = cv_predictions[best_component_index]
-    final_x = _preprocess(x, "center") if payload["preprocess"] == "center" else x
+    final_x, _ = _scale_metadata_with_training(x, x, spectral_count)
+    if payload["preprocess"] == "center":
+        final_x = _preprocess(final_x, "center")
     final_model = _fit_nipals(final_x, y, best_components)
     original_x_ids = {str(row.get(id_column, "")).strip() for row in spectra["data"] if not _missing(row.get(id_column))}
     original_y_ids = {str(row.get(id_column, "")).strip() for row in traits["data"] if not _missing(row.get(id_column))}
@@ -410,6 +465,9 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
         "scores": score_by_response,
         "bestComp": best_components,
         "finalModel": {"loadings": np.asarray(final_model["loadings"]).tolist(), "components": final_model["components"]},
+        "predictorLabels": predictor_labels,
+        "metadataLabels": metadata_labels,
+        "metadataPredictors": metadata_predictors,
         "seed": int(payload["seed"]),
         "folds": fold_count,
         "repeats": repeats,
