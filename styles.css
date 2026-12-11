@@ -187,3 +187,11 @@ body{font-size:16px}
 .custom-reveal{animation:customReveal .45s ease both}
 @keyframes customReveal{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.custom-reveal{animation:none}}
+/* Denser illustrated ASCII landscapes in the hero */
+.ascii-art pre{inset:49px 8px 34px;font-size:clamp(8px,.82vw,11px);line-height:1.16;letter-spacing:0;text-shadow:0 1px 0 #ffffff40}
+.ascii-art[data-ecosystem="forest"] pre{color:#315e48}
+.ascii-art[data-ecosystem="alpine"] pre{color:#416b70}
+.ascii-art[data-ecosystem="grassland"] pre{color:#687642}
+.ascii-art[data-ecosystem="wetland"] pre{color:#3f6e69}
+@media(max-width:1120px){.ascii-art pre{font-size:9px;inset-inline:3px}}
+@media(max-width:620px){.ascii-art pre{font-size:8px;line-height:1.14;inset:43px 2px 31px}}
