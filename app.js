@@ -787,21 +787,15 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     let pyodideLoaderPromise;
     async function getPyodideLoader(){
       if(!pyodideLoaderPromise){
-        pyodideLoaderPromise=(async()=>{
-          // A blob worker opened from file:// can reject cross-origin
-          // importScripts even when the CDN is reachable. Fetch the classic
-          // loader with CORS, then evaluate it in this worker's global realm.
-          const response=await fetch(`${PYODIDE_CDN}pyodide.js`,{mode:'cors'});
-          if(!response.ok)throw new Error(`Pyodide CDN returned HTTP ${response.status}.`);
-          const source=await response.text();
-          const factory=new Function(`${source}\n;return typeof loadPyodide==='function'?loadPyodide:null;`);
-          const loader=factory();
-          if(typeof loader!=='function')throw new Error('The downloaded Pyodide loader did not define loadPyodide.');
-          return loader;
-        })().catch(error=>{
-          pyodideLoaderPromise=undefined;
-          throw new Error(`Could not load Python from the Pyodide CDN. Check your internet connection or access to cdn.jsdelivr.net. ${error.message||error}`);
-        });
+        // Pyodide 314 is an ES-module build and intentionally rejects classic
+        // workers. This Blob worker is created with type: module below, so
+        // import the documented ESM entry point instead of pyodide.js.
+        pyodideLoaderPromise=import(`${PYODIDE_CDN}pyodide.mjs`)
+          .then(module=>module.loadPyodide)
+          .catch(error=>{
+            pyodideLoaderPromise=undefined;
+            throw new Error(`Could not load Python from the Pyodide CDN. Check your internet connection or access to cdn.jsdelivr.net. ${error.message||error}`);
+          });
       }
       return pyodideLoaderPromise;
     }
@@ -851,7 +845,8 @@ json.dumps(result, allow_nan=False)
       const blobUrl=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
       // Keep the object URL alive for the worker's lifetime; some browsers
       // resolve a Blob worker script asynchronously after the constructor.
-      analysisWorker=new Worker(blobUrl);
+      // Pyodide 314 requires an ES-module worker for its pyodide.mjs loader.
+      analysisWorker=new Worker(blobUrl,{type:'module'});
       analysisWorker.addEventListener('error',event=>{console.error('Analysis worker error:',event.message);});
     }
     return analysisWorker;
