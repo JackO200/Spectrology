@@ -4,7 +4,7 @@ A static, browser-based spectral ecology app for aligning spectral measurements 
 
 ## Run locally
 
-Open `index.html` directly or serve the repository over HTTP; no local server or build step is required. The worker is generated from `app.js`, and the embedded Python source is sent to Pyodide without fetching a local script. The first model run downloads the pinned Pyodide runtime and NumPy from jsDelivr, so an internet connection is required; subsequent runs reuse the worker for the current page session. Drop one CSV into its matching card, or drop both files anywhere on the page; the app shows read progress, row counts, detected IDs, and upload errors. Analysis stays disabled until both files are loaded. GitHub Pages uses the same app and CDN runtime. The data tables themselves are not sent to a server.
+Open `index.html` directly or serve the repository over HTTP; no local server or build step is required. The worker is generated from `app.js`, and the embedded Python source is sent to Pyodide without fetching a local script. To support a worker created by a `file://` page, the app fetches the Pyodide loader with CORS and evaluates it inside the worker instead of using cross-origin `importScripts`. The first model run downloads the pinned Pyodide runtime and NumPy from jsDelivr, so an internet connection and CDN access are required; subsequent runs reuse the worker for the current page session. Drop one CSV into its matching card, or drop both files anywhere on the page; the app shows read progress, row counts, detected IDs, and upload errors. Analysis stays disabled until both files are loaded. GitHub Pages uses the same app and CDN runtime. The data tables themselves are not sent to a server.
 
 ## Repository map and developer orientation
 

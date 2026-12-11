@@ -784,10 +784,31 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     const PYODIDE_VERSION='314.0.8';
     const PYODIDE_CDN=`https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
     let runtimePromise;
+    let pyodideLoaderPromise;
+    async function getPyodideLoader(){
+      if(!pyodideLoaderPromise){
+        pyodideLoaderPromise=(async()=>{
+          // A blob worker opened from file:// can reject cross-origin
+          // importScripts even when the CDN is reachable. Fetch the classic
+          // loader with CORS, then evaluate it in this worker's global realm.
+          const response=await fetch(`${PYODIDE_CDN}pyodide.js`,{mode:'cors'});
+          if(!response.ok)throw new Error(`Pyodide CDN returned HTTP ${response.status}.`);
+          const source=await response.text();
+          const factory=new Function(`${source}\n;return typeof loadPyodide==='function'?loadPyodide:null;`);
+          const loader=factory();
+          if(typeof loader!=='function')throw new Error('The downloaded Pyodide loader did not define loadPyodide.');
+          return loader;
+        })().catch(error=>{
+          pyodideLoaderPromise=undefined;
+          throw new Error(`Could not load Python from the Pyodide CDN. Check your internet connection or access to cdn.jsdelivr.net. ${error.message||error}`);
+        });
+      }
+      return pyodideLoaderPromise;
+    }
     async function getRuntime(){
       if(!runtimePromise){
-        importScripts(`${PYODIDE_CDN}pyodide.js`);
         runtimePromise=(async()=>{
+          const loadPyodide=await getPyodideLoader();
           const runtime=await loadPyodide({indexURL:PYODIDE_CDN});
           await runtime.loadPackage('numpy');
           runtime.FS.writeFile('/analysis.py',self.CANOPY_PYTHON_ANALYSIS);
