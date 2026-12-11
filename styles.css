@@ -209,3 +209,7 @@ body{font-size:16px}
 @media(max-width:1120px){.ascii-flow{font-size:7px!important;inset-inline:6px!important}}
 @media(max-width:620px){.ascii-art{height:220px}.ascii-flow{font-size:5.5px!important;inset:44px 3px 28px!important}.ascii-topline{font-size:7px}.ascii-bottomline{font-size:7px}}
 @media(prefers-reduced-motion:reduce){.ascii-flow-line{animation:none;transform:translateX(var(--drift,0))}}
+/* Response selection spans the model-design grid and keeps multi-trait choices readable. */
+.settings-grid .response-select{grid-column:1/-1;display:grid;gap:6px}
+.response-select select[multiple]{min-height:82px;padding:5px 8px}
+.response-select option{padding:3px 5px}

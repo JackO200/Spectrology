@@ -26,14 +26,14 @@ Canopy is intentionally a small static site: the browser handles file parsing, a
 ### Analysis path through the code
 
 1. The upload controls in `index.html` select or receive files. In `app.js`, `fileText`, `parseCSV`, `readFile`, and `handleDroppedFiles` read UTF-8/UTF-16 text, parse quoted delimited tables, classify paired drops, and update visible upload states.
-2. `detectId`, `autoSharedId`, `indexById`, `parseBandHeader`, and `bandAxis` establish the shared sample key and spectral coordinate. `completeSamples` excludes rows with missing required values; `inspectInputs` explains what remains before enabling analysis.
+2. `detectId`, `autoSharedId`, `indexById`, `parseBandHeader`, and `bandAxis` establish the shared sample key and spectral coordinate. `completeSamples` and the selected response fields exclude rows with missing required values; `inspectInputs` explains what remains before enabling analysis.
 3. `fitAnalysis` aligns complete samples, creates repeatable random or group-aware folds, and evaluates component counts. `prep`, `plsFit`, and `invert` implement the preprocessing and multi-response NIPALS PLSR calculations. `metric` scores held-out predictions.
 4. `render`, `renderTrait`, `drawSpectrum`, and `drawLoadings` populate the result view with native SVG. The export controls save cross-validated predictions and the JSON manifest, which records settings, alignment, omissions, metrics, and limitations.
 
 ### Key data and modeling conventions
 
 - Tables are represented in memory as `{ headers, data }`: a list of column names plus one object per row. Input files are not uploaded to a service.
-- Sample IDs are trimmed. Empty/missing IDs do not enter the join; repeated nonblank IDs are an error. Before matching, any row containing an explicit NA marker in any field is removed, even if its sample ID is populated. After matching, any sample missing a required band, response, or selected group value is excluded as a complete case. Exclusions are reported in the UI and manifest.
+- Sample IDs are trimmed. Empty/missing IDs do not enter the join; repeated nonblank IDs are an error. Rows stay loaded during ingestion. For each run, the user selects response variables; rows are excluded only when an ID, required spectral band, selected response, or selected group value is missing. Missing values in unselected response traits do not remove a sample. The app recognizes `NA`, blanks, and `-9999` (the marker used in the supplied R workflow) as missing; exclusions and detected markers are reported in the UI and manifest.
 - The predictor matrix `X` is samples × bands. The response matrix `Y` is samples × traits or reference wavelengths. A shared sample ID aligns rows; row order alone does not.
 - Component count is selected using the same cross-validation predictions used for the displayed score. The README's analysis section explains why this can be optimistic and when nested or independent validation is needed.
 - UI-only changes should preserve IDs referenced by `app.js`. When adding an input or output, update the corresponding validation and manifest fields as well as the markup.
