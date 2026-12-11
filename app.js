@@ -781,28 +781,17 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
   // fetch access. The worker still loads the pinned Pyodide runtime from CDN.
   let analysisWorker=null;
   function canopyWorkerMain(){
-    const PYODIDE_VERSION='314.0.8';
+    // Keep the classic-worker-compatible Pyodide 0.29 line. Pyodide 314
+    // removed classic workers, which broke Canopy's generated file:// worker.
+    const PYODIDE_VERSION='0.29.5';
     const PYODIDE_CDN=`https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
     let runtimePromise;
-    let pyodideLoaderPromise;
-    async function getPyodideLoader(){
-      if(!pyodideLoaderPromise){
-        // Pyodide 314 is an ES-module build and intentionally rejects classic
-        // workers. This Blob worker is created with type: module below, so
-        // import the documented ESM entry point instead of pyodide.js.
-        pyodideLoaderPromise=import(`${PYODIDE_CDN}pyodide.mjs`)
-          .then(module=>module.loadPyodide)
-          .catch(error=>{
-            pyodideLoaderPromise=undefined;
-            throw new Error(`Could not load Python from the Pyodide CDN. Check your internet connection or access to cdn.jsdelivr.net. ${error.message||error}`);
-          });
-      }
-      return pyodideLoaderPromise;
-    }
     async function getRuntime(){
       if(!runtimePromise){
+        // This legacy Pyodide release supports classic Web Workers, whose
+        // importScripts loader can run from the Blob worker made by app.js.
+        importScripts(`${PYODIDE_CDN}pyodide.js`);
         runtimePromise=(async()=>{
-          const loadPyodide=await getPyodideLoader();
           const runtime=await loadPyodide({indexURL:PYODIDE_CDN});
           await runtime.loadPackage('numpy');
           runtime.FS.writeFile('/analysis.py',self.CANOPY_PYTHON_ANALYSIS);
@@ -845,8 +834,9 @@ json.dumps(result, allow_nan=False)
       const blobUrl=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
       // Keep the object URL alive for the worker's lifetime; some browsers
       // resolve a Blob worker script asynchronously after the constructor.
-      // Pyodide 314 requires an ES-module worker for its pyodide.mjs loader.
-      analysisWorker=new Worker(blobUrl,{type:'module'});
+      // Classic-worker mode preserves compatibility with Pyodide 0.29.5 and
+      // supports loading the CDN script from this generated Blob worker.
+      analysisWorker=new Worker(blobUrl);
       analysisWorker.addEventListener('error',event=>{console.error('Analysis worker error:',event.message);});
     }
     return analysisWorker;
@@ -869,7 +859,7 @@ json.dumps(result, allow_nan=False)
     };
     return new Promise((resolve,reject)=>{
       const worker=getAnalysisWorker();
-      const onWorkerError=event=>{worker.removeEventListener('message',onMessage);worker.removeEventListener('error',onWorkerError);analysisWorker=null;reject(new Error(event.message||'The Python worker could not start. Serve this app over HTTP and check the Pyodide CDN connection.'));};
+      const onWorkerError=event=>{worker.removeEventListener('message',onMessage);worker.removeEventListener('error',onWorkerError);analysisWorker=null;const detail=event.message||event.error?.message||[event.filename,event.lineno].filter(Boolean).join(':')||'The browser blocked the worker script or its Pyodide runtime request.';reject(new Error(`Python worker could not start: ${detail}`));};
       const onMessage=event=>{
         let message=event.data;if(typeof message==='string'){try{message=JSON.parse(message);}catch{worker.removeEventListener('message',onMessage);worker.removeEventListener('error',onWorkerError);reject(new Error('The Python worker sent an unreadable progress message.'));return;}}
         if(message.type==='progress'){
