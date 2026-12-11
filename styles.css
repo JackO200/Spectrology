@@ -7,3 +7,94 @@
 .field-hint{font-size:8px;line-height:1.4;color:#98a198}
 
 .norway-practice{background:#e9edf0;border-color:#dce3e7}.norway-practice .practice-guide{border-color:#d2dce1}.norway-practice .practice-badge{color:#58717b}
+
+.hero-actions{display:flex;align-items:center;gap:18px;margin-top:22px}.hero-actions .primary-btn,.top-actions .primary-btn{display:inline-flex;align-items:center}.example-note{margin-top:28px;padding:22px 24px;background:#fff;border:1px solid #e5e9e3;border-radius:7px}.example-note h2{font:600 20px var(--display);margin:8px 0}.example-note p{font-size:11px;line-height:1.6;color:#778379}.top-actions .top-start{padding:8px 11px;font-size:10px}.top-actions .top-start span{padding-left:8px}
+
+/* Readability pass: enlarge supporting copy while preserving the display heading scale. */
+body{font-size:16px}
+.nav-item{font-size:14px}
+.field-note p{font-size:14px;line-height:1.65}
+.field-note a,.text-link{font-size:13px}
+.sidebar-meta{font-size:12px}
+.breadcrumb{font-size:11px}
+.outline-btn,.quiet-btn{font-size:13px}
+.quiet-btn span{font-size:12px}
+.eyebrow{font-size:11px}
+.hero-sub{font-size:16px;line-height:1.7}
+.hero-tags{font-size:11px;gap:14px}
+.workflow-layout{gap:28px}
+.step{font-size:12px}
+.card-top p{font-size:12px}
+.card-top code,.custom-copy code{font-size:12px}
+.drop-zone{font-size:13px}
+.drop-zone strong{font-size:14px}
+.drop-zone small{font-size:12px}
+.file-meta{font-size:13px;line-height:1.55}
+.required{font-size:10px}
+.settings-grid label{font-size:12px;line-height:1.4}
+.settings-grid select,.chart-title select,.settings-grid input{font-size:13px}
+.settings-kicker{font-size:10px}
+.settings-heading h3{font-size:15px}
+.settings-foot{font-size:12px;line-height:1.6}
+.action-hint{font-size:13px;line-height:1.5}
+.action-hint a,.action-hint button{font-size:13px}
+.notice{font-size:14px;line-height:1.6}
+.aside-number{font-size:10px}
+.guide-card>p,.method-card>p{font-size:13px;line-height:1.7}
+.table-preview{font-size:10px}
+.table-title{font-size:9px}
+.method-flow{font-size:10px;line-height:1.45}
+.method-foot{font-size:11px}
+.status-heading{font-size:10px}
+.status-card>div:nth-child(2){font-size:13px;line-height:1.5}
+.status-foot{font-size:9px}
+.results-header p{font-size:13px}
+.metric label{font-size:10px}
+.metric small{font-size:11px}
+.chart-caption{font-size:11px;line-height:1.5}
+.interpret-card>p{font-size:14px;line-height:1.65}
+.caution-card h3{font-size:14px}
+.caution-card p{font-size:13px;line-height:1.7}
+.caution-card a{font-size:12px}
+.run-record p{font-size:12px}
+.custom-copy>p{font-size:14px;line-height:1.75}
+.extension-points b{font-size:13px}
+.extension-points small{font-size:12px;line-height:1.65}
+.code-foot{font-size:11px;line-height:1.5}
+.reading-type{font-size:9px}
+.reading-grid small{font-size:12px;line-height:1.5}
+.reading-note{font-size:12px;line-height:1.6}
+.reading-caveat{font-size:13px;line-height:1.65}
+.footer{font-size:10px;line-height:1.5}
+.practice-intro>p{font-size:14px;line-height:1.7}
+.practice-actions .primary-btn,.practice-actions .outline-btn{font-size:12px}
+.practice-badge{font-size:10px}
+.guide-heading{font-size:10px;line-height:1.5}
+.practice-guide li b{font-size:13px}
+.practice-guide li span{font-size:13px;line-height:1.65}
+.practice-note{font-size:13px;line-height:1.65}
+.dataset-cite{font-size:11px;line-height:1.6}
+.field-hint{font-size:11px;line-height:1.5}
+.example-note p{font-size:14px;line-height:1.7}
+.hero-actions{flex-wrap:wrap}
+.action-row{align-items:flex-start;flex-wrap:wrap}
+@media(max-width:620px){
+  .hero-sub{font-size:15px}
+  .hero-tags{font-size:10px}
+  .step{font-size:10px}
+  .settings-grid label{font-size:12px}
+  .action-row{align-items:flex-start}
+  .hero-actions{gap:12px}
+  .practice-guide li span{font-size:13px}
+  .footer{font-size:9px}
+}
+.workspace-label,.step-kicker,.mini-label{font-size:11px}
+.nav-count,.status-foot,.status-foot span{font-size:10px}
+.privacy-chip,.status-heading{font-size:11px}
+.chart-index{font-size:11px}
+.code-head label{font-size:10px}
+.code-head button{font-size:9px;padding:5px 7px}
+.code-card pre{font-size:11px;line-height:1.7}
+.code-foot{font-size:12px}
+.drop-overlay small{font-size:13px}
+@media(max-width:620px){.workspace-label,.step-kicker,.mini-label{font-size:10px}.code-card pre{font-size:10px}}
