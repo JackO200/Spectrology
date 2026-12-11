@@ -1,0 +1,35 @@
+# Canopy — Spectral Ecology Workbench
+
+A static, browser-based spectral ecology app for aligning spectral measurements with measured traits or reference spectra, fitting a PLSR model, visualizing cross-validated predictions, and exporting analysis outputs. Input files are parsed locally by the browser and are not uploaded to a server.
+
+## Run locally
+
+Open `index.html` in a modern browser, or serve this directory with any static file server. No build step or package installation is required. Drop one CSV into its matching card, or drop both files anywhere on the page; the app shows read progress, row counts, detected IDs, and upload errors. Analysis stays disabled until both files are loaded. To publish through GitHub Pages, push the repository and select the branch and root directory under **Settings → Pages**.
+
+## AraDiv guided practice
+
+The app includes **Load AraDiv practice data** and downloadable paired CSVs in [`examples/aradiv/`](examples/aradiv/). The subset contains 160 plants from 80 accessions, with 2,151 spectral bands and leaf nitrogen response values. Follow the five minute guide in the app; use `verbatimOccurrenceID` to align the files and `accession_group` for grouped validation. The source paper’s leaf nitrogen values were themselves NIRS-predicted, so this is workflow practice rather than an independent chemistry validation. See the [dataset guide](examples/aradiv/README.md) for attribution, license, and reproducible preparation steps.
+
+## PFTC6 Norway guided practice
+
+The app links to the authors’ cleaned handheld hyperspectral readings and Elevation Gradient / Global Change Experiment morphological and chemical trait tables. These files are hosted by OSF and download from the practice panel; they are not copied into this repository. The hyperspectral table contains 577 readings from 12 species. Pair rows by a shared individual sample identifier and confirm the selected tables represent the same samples before fitting. The paper describes different study systems and levels of replication, so select site or plot grouping only when it matches the intended transfer question. See [`examples/pftc6-norway/README.md`](examples/pftc6-norway/README.md) for provenance, links, and preparation notes.
+
+Download the [handheld spectra CSV](https://osf.io/xek87/download), [morphological traits CSV](https://osf.io/z4brx/download), or [chemical traits CSV](https://osf.io/g7625/download) from OSF. The app links these files in the practice panel and the detailed [PFTC6 guide](examples/pftc6-norway/README.md). Large source files and local copies are excluded from Git by [`.gitignore`](.gitignore); the compact AraDiv practice subset remains available in the repository for the one-click example.
+
+## CSV format
+
+Each delimited text table (CSV, TSV, or tabular TXT) needs one header row. Use one row per sample and a shared, unique ID column (prefer `sample_id`). The spectral table should contain one numeric signal column per band. Band headers may be wavelengths in nm or µm, wavenumbers in cm⁻¹, or named channels such as `Band_1`; use the Spectral axis units control when labels are ambiguous or use band order. The app identifies approximate common UV, visible, NIR, SWIR, mid-IR, long-wave IR, and far-IR ranges when a physical axis is available. These labels are orientation aids; range conventions vary by field and sensor. Record signal type and units, axis units, and instrument context in the study protocol. Rows are joined on ID; unmatched rows are reported and excluded. Missing or nonnumeric values in used columns stop the fit so they can be resolved deliberately.
+
+## Analysis behavior
+
+The baseline fits multi-response PLSR by NIPALS. Available preprocessing choices are no user-selected transform, mean centering, and sample-wise standard normal variate (SNV). Predictor and response means are estimated within each training fold by the model. Repeated k-fold or leave-one-out validation produces held-out predictions; the component count is selected by lowest mean RMSE across responses. Because component selection and score reporting reuse the same resampling scheme, the displayed score can be optimistic. Use nested resampling or an independent, appropriately grouped test set for confirmatory skill estimates. An optional grouping column supports group-aware folds (for example, site, plot, campaign, or acquisition batch); all rows in a group remain in one fold. Choose this when the intended prediction target requires transfer to unseen groups.
+
+A manifest records configuration, counts, metrics, seed, filenames, and known limitations. The prediction export contains each matched sample's observed and cross validated predicted responses. The built-in quick demo is synthetic and is provided only to explore the interface; the guided AraDiv and PFTC6 Norway examples link to real research datasets.
+
+## Custom analysis
+
+See [`custom-analysis/README.md`](custom-analysis/README.md) for the integration contract. Custom workflows are currently documented as a handoff to a researcher-managed Python environment; this static page does not execute pasted Python or load arbitrary scripts. The contract specifies input matrices, sample identity, fold-safe preprocessing, output schema, and provenance so a custom adapter or server-side runner can be integrated later.
+
+## References
+
+The Reading section links the supplied literature and identifies two publisher records whose bibliographic details could not be verified from the accessible pages. Add the exact citation and study-specific design decisions to your analysis protocol before using the app for a research workflow.

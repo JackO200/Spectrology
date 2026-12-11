@@ -1,0 +1,26 @@
+# Downloaded source datasets and local working copies
+*.csv
+*.tsv
+!examples/aradiv/aradiv_spectra_practice.csv
+!examples/aradiv/aradiv_traits_practice.csv
+/data/
+/raw_data/
+/downloads/
+/examples/**/raw/
+/examples/**/source/
+/examples/pftc6-norway/*.csv
+
+# Large source-data formats and archives
+*.zip
+*.tif
+*.tiff
+*.parquet
+*.rds
+*.RData
+*.xlsx
+
+# Local analysis outputs
+/outputs/
+/results/
+*.log
+.DS_Store
