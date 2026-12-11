@@ -6,6 +6,38 @@ A static, browser-based spectral ecology app for aligning spectral measurements 
 
 Open `index.html` in a modern browser, or serve this directory with any static file server. No build step or package installation is required. Drop one CSV into its matching card, or drop both files anywhere on the page; the app shows read progress, row counts, detected IDs, and upload errors. Analysis stays disabled until both files are loaded. To publish through GitHub Pages, push the repository and select the branch and root directory under **Settings → Pages**.
 
+## Repository map and developer orientation
+
+Canopy is intentionally a small static site: the browser handles file parsing, alignment, model fitting, plots, and exports. There is no API server or dependency installation. These are the responsibilities of the tracked source files:
+
+| Path | Purpose in this repository |
+| --- | --- |
+| [`index.html`](index.html) | Main new-run experience: upload controls, model settings, results containers, ASCII hero illustration, post-run custom-analysis handoff, and methods reading list. Element IDs connect the markup to `app.js`. |
+| [`app.js`](app.js) | Browser application logic. Owns in-memory input/result state, CSV ingestion, ID matching and data-quality checks, spectral-axis interpretation, PLSR and validation, SVG plots, download exports, and interactive controls. Section comments and function docstrings identify the flow. |
+| [`styles.css`](styles.css) | Visual design system and responsive rules. The first block defines the shared shell and components; named later blocks style upload states, examples, run status, the paper carousel, accessibility/readability adjustments, and the layered ASCII art. |
+| [`examples.html`](examples.html) | Separate practice/tutorial page for AraDiv, Norway PFTC6, source links, data caveats, and the synthetic interface demo. |
+| [`examples/aradiv/`](examples/aradiv/) | Small attributed CSV pair used for local practice, plus provenance and regeneration notes. These two CSVs are deliberate exceptions to the broad CSV ignore rule. |
+| [`examples/pftc6-norway/README.md`](examples/pftc6-norway/README.md) | Links and ecological/sampling context for larger Norway datasets; source files are not stored in this repository. |
+| [`tools/prepare_aradiv_practice.py`](tools/prepare_aradiv_practice.py) | Rebuilds the compact AraDiv practice pair from the repository's source TSV exports using a fixed seed and documented accession sampling. |
+| [`custom-analysis/README.md`](custom-analysis/README.md) | Extension contract for researcher-managed analyses, including sample alignment, fold-safe preprocessing, outputs, and provenance. |
+| [`.gitignore`](.gitignore) | Keeps downloaded source tables, large raster/archive formats, and local analysis outputs out of version control while allowing the small AraDiv practice pair. |
+| [`.nojekyll`](.nojekyll) | Empty marker that asks GitHub Pages to serve this static site without Jekyll processing. |
+
+### Analysis path through the code
+
+1. The upload controls in `index.html` select or receive files. In `app.js`, `fileText`, `parseCSV`, `readFile`, and `handleDroppedFiles` read UTF-8/UTF-16 text, parse quoted delimited tables, classify paired drops, and update visible upload states.
+2. `detectId`, `autoSharedId`, `indexById`, `parseBandHeader`, and `bandAxis` establish the shared sample key and spectral coordinate. `completeSamples` excludes rows with missing required values; `inspectInputs` explains what remains before enabling analysis.
+3. `fitAnalysis` aligns complete samples, creates repeatable random or group-aware folds, and evaluates component counts. `prep`, `plsFit`, and `invert` implement the preprocessing and multi-response NIPALS PLSR calculations. `metric` scores held-out predictions.
+4. `render`, `renderTrait`, `drawSpectrum`, and `drawLoadings` populate the result view with native SVG. The export controls save cross-validated predictions and the JSON manifest, which records settings, alignment, omissions, metrics, and limitations.
+
+### Key data and modeling conventions
+
+- Tables are represented in memory as `{ headers, data }`: a list of column names plus one object per row. Input files are not uploaded to a service.
+- Sample IDs are trimmed. Empty/missing IDs do not enter the join; repeated nonblank IDs are an error. After matching, any sample missing a required band, response, or selected group value is excluded as a complete case. Exclusions are reported in the UI and manifest.
+- The predictor matrix `X` is samples × bands. The response matrix `Y` is samples × traits or reference wavelengths. A shared sample ID aligns rows; row order alone does not.
+- Component count is selected using the same cross-validation predictions used for the displayed score. The README's analysis section explains why this can be optimistic and when nested or independent validation is needed.
+- UI-only changes should preserve IDs referenced by `app.js`. When adding an input or output, update the corresponding validation and manifest fields as well as the markup.
+
 ## AraDiv guided practice
 
 The separate [`examples.html`](examples.html) page includes a link to open AraDiv preloaded in the workbench and downloadable paired CSVs in [`examples/aradiv/`](examples/aradiv/). The subset contains 160 plants from 80 accessions, with 2,151 spectral bands and leaf nitrogen response values. Follow the five minute guide on [`examples.html`](examples.html); use `verbatimOccurrenceID` to align the files and `accession_group` for grouped validation. The source paper’s leaf nitrogen values were themselves NIRS-predicted, so this is workflow practice rather than an independent chemistry validation. See the [dataset guide](examples/aradiv/README.md) for attribution, license, and reproducible preparation steps.

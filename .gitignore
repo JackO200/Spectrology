@@ -1,4 +1,5 @@
-# Downloaded source datasets and local working copies
+# Data policy: ignore downloaded/local source tables; keep only the small, attributed AraDiv practice pair.
+# Data-paper URLs and provenance stay documented in the example guides, not as large Git blobs.
 *.csv
 *.tsv
 !examples/aradiv/aradiv_spectra_practice.csv
@@ -10,7 +11,7 @@
 /examples/**/source/
 /examples/pftc6-norway/*.csv
 
-# Large source-data formats and archives
+# Large source-data formats and archives (hyperspectral rasters, archives, and analysis workbooks).
 *.zip
 *.tif
 *.tiff
@@ -19,7 +20,7 @@
 *.RData
 *.xlsx
 
-# Local analysis outputs
+# Local analysis outputs; derived results belong in a researcher-managed, reproducible workspace.
 /outputs/
 /results/
 *.log

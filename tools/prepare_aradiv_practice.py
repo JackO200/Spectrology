@@ -12,6 +12,8 @@ import random
 from collections import defaultdict
 from pathlib import Path
 
+# Reproducible subset design: retain leaf nitrogen records and sample two plants
+# from each of 80 accessions, stratifying accessions by group-mean nitrogen.
 TRAIT_NAME = "leaf nitrogen content per leaf dry mass"
 SAMPLE_COLUMN = "verbatimOccurrenceID"
 ACCESSION_COLUMN = "X1001g_ID"
@@ -21,6 +23,7 @@ REPLICATES_PER_GROUP = 2
 
 
 def read_lnc(path: Path) -> dict[str, tuple[float, str]]:
+    """Read the long-form trait export and index valid LNC records by plant ID."""
     rows: dict[str, tuple[float, str]] = {}
     with path.open(encoding="cp1252", newline="") as source:
         reader = csv.DictReader(source, delimiter="\t")
@@ -33,6 +36,7 @@ def read_lnc(path: Path) -> dict[str, tuple[float, str]]:
 
 
 def main() -> None:
+    """Select a seeded, balanced accession subset and write paired UTF-8 CSVs."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--spectra", type=Path, required=True, help="InDoRES nirs_datarecord.txt")
     parser.add_argument("--traits", type=Path, required=True, help="InDoRES phenotypic_datarecord.txt")
@@ -51,6 +55,8 @@ def main() -> None:
                 spectra_ids.append(sample_id)
                 accession_samples[lnc[sample_id][1]].append(sample_id)
 
+    # Rank accessions by their mean response and divide ranks into five strata.
+    # This spreads the practice subset across the response range without selecting plants by row order.
     group_values = {
         accession: sum(lnc[sample][0] for sample in ids) / len(ids)
         for accession, ids in accession_samples.items()
@@ -61,6 +67,7 @@ def main() -> None:
     for rank, accession in enumerate(ordered):
         bins[min(4, rank * 5 // len(ordered))].append(accession)
 
+    # A fixed RNG seed makes both the selected accessions and plant replicates repeatable.
     rng = random.Random(SEED)
     selected_groups: list[str] = []
     quota = GROUPS // len(bins)
@@ -76,6 +83,7 @@ def main() -> None:
     for accession in selected_groups:
         selected_ids.update(rng.sample(accession_samples[accession], REPLICATES_PER_GROUP))
 
+    # Write spectra and traits in matching ID order as compact UTF-8 comma-delimited files.
     args.output_dir.mkdir(parents=True, exist_ok=True)
     spectra_out = args.output_dir / "aradiv_spectra_practice.csv"
     traits_out = args.output_dir / "aradiv_traits_practice.csv"
