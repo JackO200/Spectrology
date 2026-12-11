@@ -377,3 +377,38 @@ body{font-size:16px}
   .vip-band-list{grid-template-columns:repeat(2,minmax(0,1fr))}
   .correlation-filter-picker{align-items:flex-start;flex-direction:column;white-space:normal}
 }
+
+/* Contain wide scientific output inside its cards. SVG plots keep a readable
+   minimum drawing width and scroll inside the plot area on narrow viewports. */
+.results-section,.results-header,.result-visuals,.results-lower,.chart-card,.model-output,.interpret-card,.correlation-card,.heatmap-card{min-width:0;max-width:100%;width:100%}
+.results-header{gap:12px;flex-wrap:wrap}
+.results-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;min-width:0}
+.plot-area,.loading-plot{min-width:0;max-width:100%;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:#b6c6b6 #f3f5f0}
+.plot-area svg,.loading-plot svg{width:100%;min-width:640px;height:100%;flex:none}
+.prediction-card .plot-area svg{width:100%;min-width:640px;max-width:none}
+.results-lower .loading-plot{overflow-x:auto;overflow-y:hidden}
+.chart-caption{min-width:0;max-width:100%;flex-wrap:wrap;align-items:flex-start;justify-content:flex-start;gap:6px 18px;line-height:1.55;overflow-wrap:anywhere}
+.chart-caption>span{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.chart-caption .spectrum-vip-legend{display:inline-flex;flex-wrap:wrap;align-items:center}
+.heatmap-note,.interpret-card>p,.vip-summary-intro,.vip-summary-foot,.caution-card p,.run-record p{max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;word-break:normal}
+.heatmap-note,.interpret-card>p{font-size:clamp(13px,.95rem,15px);line-height:1.65}
+.correlation-heatmap,.prediction-heatmap,.correlation-table-scroll,.prediction-matrix-scroll{min-width:0;width:100%;max-width:100%}
+.correlation-table-scroll,.prediction-matrix-scroll{overflow-x:auto;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-x pan-y;scrollbar-width:thin;scrollbar-color:#aebfac #f3f5f0}
+.correlation-matrix,.prediction-matrix{max-width:none}
+.run-record{min-width:0;max-width:100%;gap:12px;flex-wrap:wrap}
+.run-record>div{min-width:0}
+.run-record>div>div{min-width:0}
+@media(max-width:620px){
+  .results-actions{width:100%;justify-content:flex-start}
+  .results-actions .outline-btn{font-size:10px}
+  .chart-caption{gap:5px 12px}
+  .heatmap-note,.interpret-card>p{font-size:13px}
+}
+.plot-area:focus-visible,.loading-plot:focus-visible,.correlation-table-scroll:focus-visible,.prediction-matrix-scroll:focus-visible{outline:2px solid #719578;outline-offset:2px}
+.plot-area::-webkit-scrollbar,.loading-plot::-webkit-scrollbar,.correlation-table-scroll::-webkit-scrollbar,.prediction-matrix-scroll::-webkit-scrollbar{width:10px;height:10px}
+.plot-area::-webkit-scrollbar-thumb,.loading-plot::-webkit-scrollbar-thumb,.correlation-table-scroll::-webkit-scrollbar-thumb,.prediction-matrix-scroll::-webkit-scrollbar-thumb{background:#b8c8b8;border:2px solid #f3f5f0;border-radius:8px}
+.plot-area::-webkit-scrollbar-track,.loading-plot::-webkit-scrollbar-track,.correlation-table-scroll::-webkit-scrollbar-track,.prediction-matrix-scroll::-webkit-scrollbar-track{background:#f3f5f0;border-radius:8px}
+.correlation-matrix td{font-size:12px;padding:5px 10px}
+.correlation-matrix tbody .correlation-band{font-size:11px}
+.prediction-matrix tbody td{font-size:12px}
+.prediction-matrix tbody th{font-size:11px}
