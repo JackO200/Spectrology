@@ -543,7 +543,10 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
   if (!$('#runModel')) { initAsciiLandscapes(); initSceneExplorer(); return; }
   initSceneExplorer();
   window.addEventListener('error',event=>{const message=$('#runReadiness');if(message)message.textContent=`App error: ${event.message||'Could not initialize the analysis controls.'}`;});
-  const state = { spectra: null, traits: null, result: null, files: {}, manifest: null, raster: null, mapResult: null, uploadState: {spectra:'empty',traits:'empty'} };
+  const state = { spectra: null, traits: null, result: null, files: {}, manifest: null, raster: null, mapResult: null, tryProvenance:null, uploadState: {spectra:'empty',traits:'empty'} };
+  // TRY releases are user supplied and stay in memory; this index is limited to the
+  // species, trait values, units, dataset IDs, and citations needed for the lookup UI.
+  let tryTraitRecords = new Map(), trySpeciesNames = [], trySourceFilename = '';
   const numeric = (v) => v !== '' && v != null && Number.isFinite(Number(v));
   const esc = (s) => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   // Hyperspectral scene explorer: lazily fetch the open-source Terrio WASM reader only
@@ -680,12 +683,13 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
   }
   function updateIdOptions(){
     const sel=$('#idColumn'),prior=sel.value,s=state.spectra,t=state.traits,oldMetadata=new Map(selectedMetadataPredictors().map(item=>[item.column,item]));
+    syncTrySpeciesColumns();
     sel.innerHTML='<option value="">Auto-detect</option>';
     const opts=[...new Set([...(s?s.headers.filter(h=>!numeric(h)):[]),...(t?t.headers.filter(h=>!numeric(h)):[])].filter(Boolean))];
     opts.forEach(value=>sel.add(new Option(value,value)));if(opts.includes(prior))sel.value=prior;
     const id=sel.value||autoSharedId(s,t)||detectId(s)||detectId(t);
     const group=$('#groupColumn'),groupPrior=group.value;group.innerHTML='<option value="">No grouping · random split</option>';
-    const groupOpts=t?t.headers.filter(h=>h!==id&&t.data.some(row=>row[h]!==''&&!numeric(row[h]))):[];
+    const groupOpts=t?t.headers.filter(h=>h!==id&&t.data.some(row=>row[h]!==''&&(!numeric(row[h])||/(species|taxon|group|site|plot|block|treatment)/i.test(h)))):[];
     groupOpts.forEach(value=>group.add(new Option(value,value)));if(groupOpts.includes(groupPrior))group.value=groupPrior;
     const response=$('#responseColumns');
     if(response){
@@ -703,6 +707,19 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
       if(!candidates.length){metadata.innerHTML='<span class="response-empty">No additional non-spectral columns found.</span>';return;}
       candidates.forEach(column=>{const previous=oldMetadata.get(column),kind=previous?.kind||metadataTypeHint(s,column),label=document.createElement('label');label.className='metadata-option';const input=document.createElement('input');input.type='checkbox';input.className='metadata-check';input.value=column;input.checked=Boolean(previous);input.setAttribute('aria-label',`Use ${column} as an additional predictor`);input.addEventListener('change',updateStatus);const name=document.createElement('span');name.className='metadata-name';name.textContent=column;const type=document.createElement('select');type.className='metadata-kind';type.setAttribute('aria-label',`Encoding for ${column}`);type.add(new Option('Numeric','numeric'));type.add(new Option('Categorical','categorical'));type.value=kind;type.addEventListener('change',updateStatus);label.append(input,name,type);metadata.append(label);});
     }
+  }
+  /** Keep the TRY lookup's species-key choices aligned with the loaded spectral table. */
+  function syncTrySpeciesColumns(){
+    const select=$('#trySpeciesColumn');if(!select)return;const previous=select.value,s=state.spectra;
+    select.replaceChildren();
+    if(!s){select.add(new Option('Upload spectra first',''));select.disabled=true;return;}
+    const id=$('#idColumn')?.value||detectId(s),candidates=s.headers.filter(header=>header!==id&&!parseBandHeader(header)&&s.data.some(row=>!isMissingValue(row[header])));
+    if(!candidates.length){select.add(new Option('No species or metadata fields found',''));select.disabled=true;return;}
+    candidates.forEach(header=>select.add(new Option(header,header)));
+    const preferred=candidates.find(header=>/(species|taxon|scientific.?name|accepted.?name|accspecies)/i.test(header));
+    select.value=candidates.includes(previous)?previous:(preferred||'');select.disabled=false;
+    $('#tryApplyStatus').textContent=tryTraitRecords.size?'Choose the species column that matches TRY accepted names or IDs.':'Import TRY data, then choose the species column in your spectra.';
+    updateTryApplyButton();
   }
   function getNumericColumns(table,exclude=''){return table?table.headers.filter(h=>h!==exclude&&table.data.some(row=>numeric(row[h]))):[];}
   // Join and quality-control helpers: blank IDs are excluded; missing analytical rows are tracked.
@@ -757,6 +774,62 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     const progress=state.result||check.ready?100:loading?42:s&&t?70:s||t?50:0;$('#statusProgress').style.width=`${progress}%`;$('#statusProgress').parentElement.setAttribute('aria-valuenow',String(progress));
     updateRunState();
   }
+  // TRY lookup: TRY provides downloadable releases rather than an anonymous trait-value API.
+  // Parse the user's authorized tab-delimited extract, expose species/trait records locally,
+  // and optionally make a sample-aligned Y table from the chosen species-level summary.
+  function tryColumn(headers,names){const normalized=headers.map(header=>header.toLowerCase().replace(/[^a-z0-9]/g,''));for(const name of names){const index=normalized.indexOf(name.toLowerCase().replace(/[^a-z0-9]/g,''));if(index>=0)return headers[index];}return '';}
+  function trySpeciesKey(value){return String(value??'').normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();}
+  function updateTryApplyButton(){const button=$('#tryApplyTrait');if(button)button.disabled=!(state.spectra&&tryTraitRecords.size&&$('#trySpeciesColumn')?.value&&$('#tryTraitSelect')?.value);}
+  function fillTrySuggestions(query=''){
+    const list=$('#trySpeciesSuggestions');if(!list)return;list.replaceChildren();const needle=trySpeciesKey(query),matches=trySpeciesNames.filter(name=>!needle||trySpeciesKey(name).includes(needle)).slice(0,100);matches.forEach(name=>list.append(new Option(name,name)));
+  }
+  function trySummary(values,kind){const clean=values.filter(item=>Number.isFinite(item.value));if(!clean.length)return null;const sorted=clean.map(item=>item.value).sort((a,b)=>a-b);if(kind==='mean')return sorted.reduce((sum,value)=>sum+value,0)/sorted.length;const mid=Math.floor(sorted.length/2);return sorted.length%2?sorted[mid]:(sorted[mid-1]+sorted[mid])/2;}
+  function displayTrySpecies(){
+    const query=$('#trySpeciesQuery'),traitSelect=$('#tryTraitSelect'),panel=$('#trySpeciesResults');if(!query||!traitSelect||!panel)return;
+    const key=trySpeciesKey(query.value),entry=tryTraitRecords.get(key);fillTrySuggestions(query.value);traitSelect.replaceChildren();
+    if(!entry){traitSelect.add(new Option('Species not found in this TRY extract',''));traitSelect.disabled=true;panel.textContent=tryTraitRecords.size?'No exact accepted-species match. Check spelling, then try the TRY accepted name shown in suggestions.':'Import a TRY extract and enter a scientific name to see available measurements.';updateTryApplyButton();return;}
+    const traits=[...entry.traits.keys()].sort((a,b)=>a.localeCompare(b));traits.forEach(label=>traitSelect.add(new Option(label,label)));traitSelect.disabled=!traits.length;
+    if(!traits.length){panel.textContent='This species is present in the loaded file, but no numeric trait rows were found.';updateTryApplyButton();return;}
+    renderTryTraitRecords();
+  }
+  function renderTryTraitRecords(){
+    const key=trySpeciesKey($('#trySpeciesQuery')?.value),entry=tryTraitRecords.get(key),trait=$('#tryTraitSelect')?.value,panel=$('#trySpeciesResults');if(!entry||!trait||!panel)return;
+    const records=entry.traits.get(trait)||[],method=$('#trySummary').value,summary=trySummary(records,method);
+    const wrap=document.createElement('div'),heading=document.createElement('p');heading.className='try-summary-line';heading.textContent=`${entry.name} · ${trait} · ${method} ${summary==null?'not available':summary.toPrecision(6)} · ${records.length.toLocaleString()} numeric records`;wrap.append(heading);
+    const table=document.createElement('table');table.className='try-record-table';const header=document.createElement('tr');['Value','Unit','Dataset','Reference','Error risk'].forEach(label=>{const th=document.createElement('th');th.textContent=label;header.append(th);});const thead=document.createElement('thead');thead.append(header);table.append(thead);const body=document.createElement('tbody');records.slice(0,8).forEach(record=>{const row=document.createElement('tr');[record.value,record.unit||'not reported',record.dataset||'not reported',record.reference||'not reported',record.errorRisk||'not reported'].forEach(value=>{const cell=document.createElement('td');cell.textContent=String(value);row.append(cell);});body.append(row);});table.append(body);wrap.append(table);
+    if(records.length>8){const note=document.createElement('small');note.textContent=`Showing the first 8 records of ${records.length.toLocaleString()} in this extract.`;wrap.append(note);}panel.replaceChildren(wrap);updateTryApplyButton();
+  }
+  async function loadTryRelease(file){
+    const status=$('#tryDataStatus');if(!file)return;trySourceFilename=file.name;tryTraitRecords=new Map();trySpeciesNames=[];if(file.size>50*1024*1024){status.textContent='This TRY file is larger than the 50 MB in-browser lookup limit. Request only the species and traits you need from TRY, or prepare a smaller tab-delimited extract first.';return;}
+    status.textContent=`Reading ${file.name} · ${(file.size/1e6).toFixed(1)} MB…`;
+    try{
+      const reader=new FileReader(),raw=await new Promise((resolve,reject)=>{reader.onprogress=event=>{if(event.lengthComputable)status.textContent=`Reading ${file.name} · ${Math.round(event.loaded/event.total*100)}%`;};reader.onload=()=>{try{const bytes=new Uint8Array(reader.result),encoding=bytes[0]===0xff&&bytes[1]===0xfe?'utf-16le':bytes[0]===0xfe&&bytes[1]===0xff?'utf-16be':'windows-1252';resolve(new TextDecoder(encoding).decode(bytes));}catch(error){reject(error);}};reader.onerror=()=>reject(new Error('The browser could not read this TRY file.'));reader.readAsArrayBuffer(file);});
+      const table=await parseCSV(raw,pct=>{status.textContent=`Parsing TRY records · ${pct}%`;});
+      const speciesCol=tryColumn(table.headers,['AccSpeciesName','acceptedSpeciesName','SpeciesName']),speciesIdCol=tryColumn(table.headers,['AccSpeciesID','acceptedSpeciesID']),traitCol=tryColumn(table.headers,['TraitName']),standardValue=tryColumn(table.headers,['StdValue']),originalValue=tryColumn(table.headers,['OrigValueStr']),standardUnit=tryColumn(table.headers,['StdUnit']),originalUnit=tryColumn(table.headers,['OrigUnitStr']),datasetCol=tryColumn(table.headers,['Dataset']),referenceCol=tryColumn(table.headers,['Reference']),errorCol=tryColumn(table.headers,['ErrorRisk']),duplicateCol=tryColumn(table.headers,['OrigObsDataID']);
+      if((!speciesCol&&!speciesIdCol)||!traitCol||(!standardValue&&!originalValue))throw new Error('Expected TRY release columns such as AccSpeciesName, TraitName, StdValue / OrigValueStr, and StdUnit / OrigUnitStr.');
+      const index=new Map(),names=new Set();
+      for(const row of table.data){const name=String(row[speciesCol]||row.SpeciesName||'').trim(),id=String(row[speciesIdCol]||'').trim(),trait=String(row[traitCol]||'').trim();if(!trait||!name||duplicateCol&&String(row[duplicateCol]||'').trim())continue;const rawValue=standardValue&&numeric(row[standardValue])?row[standardValue]:originalValue?row[originalValue]:'';if(!numeric(rawValue))continue;const unit=String((standardValue&&numeric(row[standardValue])?row[standardUnit]:row[originalUnit])||'').trim(),label=`${trait}${unit?` · ${unit}`:''}`,record={value:Number(rawValue),unit,dataset:String(row[datasetCol]||''),reference:String(row[referenceCol]||''),errorRisk:String(row[errorCol]||'')};
+        const keys=[name,id].filter(Boolean).map(trySpeciesKey);for(const key of keys){let species=index.get(key);if(!species){species={name,traits:new Map()};index.set(key,species);}if(!species.traits.has(label))species.traits.set(label,[]);species.traits.get(label).push(record);}if(name)names.add(name);
+      }
+      tryTraitRecords=index;trySpeciesNames=[...names].sort((a,b)=>a.localeCompare(b));$('#trySpeciesQuery').value='';$('#tryTraitSelect').replaceChildren(new Option('Search a species first',''));$('#tryTraitSelect').disabled=true;fillTrySuggestions();status.textContent=`TRY lookup ready · ${trySpeciesNames.length.toLocaleString()} accepted species · ${[...new Set([...index.values()].flatMap(item=>[...item.traits.keys()]))].length.toLocaleString()} species-trait/unit combinations · ${file.name}. Data remain in this browser session.`;$('#trySpeciesResults').textContent='Enter a species name to inspect its numeric trait records.';updateTryApplyButton();
+    }catch(error){tryTraitRecords=new Map();trySpeciesNames=[];status.textContent=`TRY file could not be indexed: ${error.message}`;updateTryApplyButton();}
+  }
+  function applyTryTrait(){
+    const spectra=state.spectra,speciesColumn=$('#trySpeciesColumn').value,traitLabel=$('#tryTraitSelect').value,entry=tryTraitRecords.get(trySpeciesKey($('#trySpeciesQuery').value));if(!spectra||!speciesColumn||!traitLabel||!entry)return;
+    const id=$('#idColumn').value||detectId(spectra);if(!id||!spectra.headers.includes(id)){setNotice('Choose a sample ID column before creating the TRY response table.','error');return;}
+    const summaryKind=$('#trySummary').value,traitSlug=traitLabel.replace(/[^a-z0-9]+/gi,'_').replace(/^_|_$/g,''),traitOutput=`TRY_${traitSlug}_${summaryKind}`,lookup=new Map();
+    for(const [speciesKey,species] of tryTraitRecords){const values=species.traits.get(traitLabel);if(values?.length){const value=trySummary(values,summaryKind);if(value!=null)lookup.set(speciesKey,value);}}
+    const rows=spectra.data.map(row=>{const speciesValue=String(row[speciesColumn]??'').trim(),value=lookup.get(trySpeciesKey(speciesValue));return [row[id],speciesValue,value==null?'':value];});
+    const quote=value=>`"${String(value??'').replaceAll('"','""')}"`,csv=[[id,speciesColumn,traitOutput],...rows].map(row=>row.map(quote).join(',')).join('\r\n'),matched=rows.filter(row=>numeric(row[2])).length;
+    if(!matched){$('#tryApplyStatus').textContent='No spectral rows matched the accepted species names or IDs in this TRY extract.';return;}
+    const output=new File([csv],`canopy_try_${traitSlug}_${summaryKind}.csv`,{type:'text/csv'});state.tryProvenance=null;readFile(output,'traits').then(()=>{if(state.traits&&state.traits.headers.includes(speciesColumn)){$('#groupColumn').value=speciesColumn;updateStatus();}state.tryProvenance={database:'TRY Plant Trait Database',release_file:trySourceFilename,species_column:speciesColumn,trait:traitLabel,summary:summaryKind,matched_spectral_rows:matched,unmatched_spectral_rows:rows.length-matched,individual_measurement:false};$('#tryApplyStatus').textContent=`Created a response table for ${matched.toLocaleString()} of ${rows.length.toLocaleString()} spectral rows; unmatched species are blank and will be excluded for this selected trait.`;});
+  }
+  $('#tryDataFile')?.addEventListener('change',event=>{const file=event.currentTarget.files?.[0];event.currentTarget.value='';loadTryRelease(file);});
+  $('#trySpeciesQuery')?.addEventListener('input',displayTrySpecies);
+  $('#tryTraitSelect')?.addEventListener('change',renderTryTraitRecords);
+  $('#trySummary')?.addEventListener('change',renderTryTraitRecords);
+  $('#trySpeciesColumn')?.addEventListener('change',updateTryApplyButton);
+  $('#tryApplyTrait')?.addEventListener('click',applyTryTrait);
   // File picker and drag/drop upload path. FileReader avoids sending data to a server.
   function fileText(file,onProgress){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onprogress=e=>{if(e.lengthComputable)onProgress(Math.round(e.loaded/e.total*100));};reader.onload=()=>{try{const bytes=new Uint8Array(reader.result),encoding=bytes[0]===0xff&&bytes[1]===0xfe?'utf-16le':bytes[0]===0xfe&&bytes[1]===0xff?'utf-16be':'utf-8';resolve(new TextDecoder(encoding).decode(bytes));}catch(error){reject(new Error(`Could not decode this text file (${error.message}). Export it as UTF-8 CSV and try again.`));}};reader.onerror=()=>reject(new Error('The browser could not read this file. Try choosing it again.'));reader.onabort=()=>reject(new Error('File reading was cancelled.'));reader.readAsArrayBuffer(file);});}
   function showFileState(kind,status,file,progress,message){
@@ -772,6 +845,7 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
   /** Read, parse, validate, and summarize one selected CSV/TSV/TXT table. */
   async function readFile(file,kind){
     if(!file)return;
+    if(kind==='spectra'||kind==='traits'&&!file.name.startsWith('canopy_try_'))state.tryProvenance=null;
     const label=kind==='spectra'?'Spectral measurements':'Traits/reference';
     if(!/\.(csv|tsv|txt)$/i.test(file.name)){state[kind]=null;state.files[kind]=null;state.result=null;state.uploadState[kind]='error';$('#results').hidden=true;showFileState(kind,'error',file,0,`${file.name} is not a supported text table. Choose a .csv, .tsv, or tabular .txt file; export Excel workbooks as CSV first.`);updateStatus();return;}
     state[kind]=null;state.files[kind]=null;state.uploadState[kind]='loading';state.result=null;$('#results').hidden=true;
@@ -988,7 +1062,7 @@ json.dumps(result, allow_nan=False)
     warnings.push('Component count was selected and scored on the same resampling scheme; reported CV skill can be optimistic after tuning. Use nested or independent validation for confirmatory performance.');
     setNotice(warnings.join(' '));$('#validationNotice').className='notice';updateStatus();$('#results').scrollIntoView({behavior:'smooth',block:'start'});
     const custom=$('#customAnalysis');custom.hidden=false;custom.classList.remove('custom-reveal');requestAnimationFrame(()=>custom.classList.add('custom-reveal'));
-    state.manifest={app:'Canopy Spectral Ecology Workbench',version:'0.1.0',created_at:new Date().toISOString(),software:{analysis:'Embedded Python NIPALS PLSR via Pyodide',pyodide:'0.29.5',browser:navigator.userAgent,source_file:'app.js'},input_files:state.files,alignment:{id_column:r.id,matched_samples:r.joined,unmatched_spectra:r.unmatchedX,unmatched_responses:r.unmatchedY,blank_id_spectra:r.blankIdX,blank_id_responses:r.blankIdY,missing_value_samples_removed:r.missingSamples,missing_value_spectra_rows_excluded:r.missingX,missing_value_response_rows_excluded:r.missingY,na_marker_rows_detected_spectra:naSpectra,na_marker_rows_detected_responses:naTraits},settings:{method:'PLSR NIPALS, multiresponse',selected_responses:r.selectedResponses,signal_measure:$('#signalMeasure').value,signal_unit:$('#signalUnit').value||null,validation:r.validation,group_column:r.groupCol||null,folds:r.folds,repeats:r.repeats,seed:r.seed,maximum_components:Number($('#components').value),selected_components:r.bestComp,preprocessing:r.preprocess,additional_predictors:r.metadataPredictors.map(item=>({column:item.column,encoding:item.kind})),follow_on_analyses:{wold_style_vip:r.vipEnabled,prediction_heatmap:r.heatmapEnabled,spectral_trait_correlation_matrix:r.correlationEnabled,correlation_test:'two-sided Pearson, nominal p-values unadjusted for multiple comparisons'},selection_metric:'mean RMSE across responses',reported_r2:'squared Pearson correlation between cross-validated observed and predicted values'},spectral_axis:{unit:r.xAxis.unit,label:r.xAxis.axisLabel,range:[Math.min(...r.xAxis.values),Math.max(...r.xAxis.values)],domains:r.xAxis.domains},dimensions:{samples:r.joined,spectral_bands:r.xCols.length,responses:r.yCols,additional_predictor_columns:r.metadataLabels.length,additional_predictor_features:r.metadataLabels,model_predictors:r.predictorLabels.length},metrics:Object.fromEntries(r.yCols.map((k,i)=>[k,r.metrics[i]])),notes:['CV predictions use the same resampling scheme used to select component count; performance may be optimistic.',r.groupCol?`Rows were grouped by ${r.groupCol}; generalization beyond those groups was not assessed.`:'Folds were randomly assigned without grouping by plot, site, campaign, or acquisition.','Pearson heatmap p-values are nominal and unadjusted for multiple comparisons; interpret as exploratory.',r.metadataPredictors.length?'Selected non-spectral fields were encoded as numeric columns or one-hot categorical levels; auxiliary predictors were standardized using each training fold.':'No additional non-spectral predictors were selected.','Browser app; files were processed locally.']};state.manifest.spatial_mapping={enabled:false,status:'not run'};
+    state.manifest={app:'Canopy Spectral Ecology Workbench',version:'0.1.0',created_at:new Date().toISOString(),software:{analysis:'Embedded Python NIPALS PLSR via Pyodide',pyodide:'0.29.5',browser:navigator.userAgent,source_file:'app.js'},input_files:state.files,try_trait_reference:state.tryProvenance,alignment:{id_column:r.id,matched_samples:r.joined,unmatched_spectra:r.unmatchedX,unmatched_responses:r.unmatchedY,blank_id_spectra:r.blankIdX,blank_id_responses:r.blankIdY,missing_value_samples_removed:r.missingSamples,missing_value_spectra_rows_excluded:r.missingX,missing_value_response_rows_excluded:r.missingY,na_marker_rows_detected_spectra:naSpectra,na_marker_rows_detected_responses:naTraits},settings:{method:'PLSR NIPALS, multiresponse',selected_responses:r.selectedResponses,signal_measure:$('#signalMeasure').value,signal_unit:$('#signalUnit').value||null,validation:r.validation,group_column:r.groupCol||null,folds:r.folds,repeats:r.repeats,seed:r.seed,maximum_components:Number($('#components').value),selected_components:r.bestComp,preprocessing:r.preprocess,additional_predictors:r.metadataPredictors.map(item=>({column:item.column,encoding:item.kind})),follow_on_analyses:{wold_style_vip:r.vipEnabled,prediction_heatmap:r.heatmapEnabled,spectral_trait_correlation_matrix:r.correlationEnabled,correlation_test:'two-sided Pearson, nominal p-values unadjusted for multiple comparisons'},selection_metric:'mean RMSE across responses',reported_r2:'squared Pearson correlation between cross-validated observed and predicted values'},spectral_axis:{unit:r.xAxis.unit,label:r.xAxis.axisLabel,range:[Math.min(...r.xAxis.values),Math.max(...r.xAxis.values)],domains:r.xAxis.domains},dimensions:{samples:r.joined,spectral_bands:r.xCols.length,responses:r.yCols,additional_predictor_columns:r.metadataLabels.length,additional_predictor_features:r.metadataLabels,model_predictors:r.predictorLabels.length},metrics:Object.fromEntries(r.yCols.map((k,i)=>[k,r.metrics[i]])),notes:['CV predictions use the same resampling scheme used to select component count; performance may be optimistic.',r.groupCol?`Rows were grouped by ${r.groupCol}; generalization beyond those groups was not assessed.`:'Folds were randomly assigned without grouping by plot, site, campaign, or acquisition.','Pearson heatmap p-values are nominal and unadjusted for multiple comparisons; interpret as exploratory.',r.metadataPredictors.length?'Selected non-spectral fields were encoded as numeric columns or one-hot categorical levels; auxiliary predictors were standardized using each training fold.':'No additional non-spectral predictors were selected.','Browser app; files were processed locally.']};state.manifest.spatial_mapping={enabled:false,status:'not run'};
   }
 
   // Lazy GeoTIFF reader/writer: CSV-only PLSR does not load raster tooling.

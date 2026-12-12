@@ -1,13 +1,29 @@
 @echo off
 REM Double-click launcher: install Rasterio once into a local venv, then start Canopy.
+setlocal
 cd /d "%~dp0"
-where py >nul 2>nul
-if errorlevel 1 (
-  echo Python 3 is required. Install Python 3.10 or newer and reopen Canopy.bat.
+set "PYTHON_CMD="
+where py >nul 2>nul && set "PYTHON_CMD=py -3"
+if not defined PYTHON_CMD (
+  where python >nul 2>nul && set "PYTHON_CMD=python"
+)
+if not defined PYTHON_CMD (
+  echo Python 3.10 or newer is required. Install it from python.org and reopen Canopy.bat.
   pause
   exit /b 1
 )
-if not exist .venv\Scripts\python.exe py -3 -m venv .venv
+%PYTHON_CMD% -c "import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 1)"
+if errorlevel 1 (
+  echo Canopy requires Python 3.10 or newer. Update Python and reopen Canopy.bat.
+  pause
+  exit /b 1
+)
+if not exist .venv\Scripts\python.exe %PYTHON_CMD% -m venv .venv
+if errorlevel 1 (
+  echo Could not create Canopy's local Python environment.
+  pause
+  exit /b 1
+)
 .venv\Scripts\python.exe -c "import rasterio" >nul 2>nul
 if errorlevel 1 (
   echo Installing Canopy's optional Rasterio runtime into the local .venv...
@@ -20,4 +36,5 @@ if errorlevel 1 (
   )
 )
 .venv\Scripts\python.exe canopy_local.py --open
+if errorlevel 1 pause
 pause
