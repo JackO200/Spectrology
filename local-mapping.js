@@ -37,15 +37,21 @@
   }
   function setReadyMessage() {
     let message = 'Load a mapping model and a georeferenced spectral scene.';
+    const modelBandCount = model?.spectral?.columns?.length || 0;
+    const sceneBandCount = sceneInfo?.bands || 0;
+    const wavelengthMatchPossible = Boolean(sceneInfo?.wavelengths && sceneInfo.wavelengths.length === sceneBandCount && sceneInfo.wavelengths.length >= modelBandCount && ['nm', 'um', 'cm1'].includes(model?.spectral?.axis_unit));
+    const bandOrderMatchPossible = Boolean(modelBandCount && sceneBandCount === modelBandCount);
     if (!localReady) message = 'Start Canopy with Canopy.command or Canopy.bat to enable local mapping.';
     else if (model && !model.additional_predictors?.length && !uploadId) message = 'Choose a georeferenced spectral scene.';
     else if (uploadId && sceneInfo && !sceneInfo.georeferenced) message = sceneInfo.georeferencing_note || 'This subdataset needs a CRS and affine transform.';
     else if (model?.additional_predictors?.length) message = 'This model includes field-level predictors; export a spectral-only calibration for raster mapping.';
-    else if (model && sceneInfo) message = sceneInfo.wavelengths && ['nm', 'um', 'cm1'].includes(model.spectral?.axis_unit) ? 'Model and scene loaded. Confirm signal scaling, then map.' : 'Confirm exact band order to enable mapping.';
+    else if (model && sceneInfo && !wavelengthMatchPossible && !bandOrderMatchPossible) message = `Selected subdataset has ${sceneBandCount.toLocaleString()} band${sceneBandCount === 1 ? '' : 's'}; this model requires ${modelBandCount.toLocaleString()}. Choose the full reflectance cube or a calibration with matching spectral bands.`;
+    else if (model && sceneInfo) message = wavelengthMatchPossible ? 'Model and scene loaded. Confirm signal scaling, then map.' : 'Confirm exact band order to enable mapping.';
     ui.readiness.textContent = message;
     const scale = Number(ui.scale.value), offset = Number(ui.offset.value);
-    const wavelengthMatchPossible = Boolean(sceneInfo?.wavelengths && ['nm', 'um', 'cm1'].includes(model?.spectral?.axis_unit));
-    ui.run.disabled = !(localReady && model && uploadId && sceneInfo?.georeferenced && !model.additional_predictors?.length && Number.isFinite(scale) && scale !== 0 && Number.isFinite(offset) && (wavelengthMatchPossible || ui.orderConfirm.checked));
+    ui.orderConfirm.disabled = !bandOrderMatchPossible || wavelengthMatchPossible;
+    if (!bandOrderMatchPossible || wavelengthMatchPossible) ui.orderConfirm.checked = false;
+    ui.run.disabled = !(localReady && model && uploadId && sceneInfo?.georeferenced && !model.additional_predictors?.length && Number.isFinite(scale) && scale !== 0 && Number.isFinite(offset) && (wavelengthMatchPossible || (bandOrderMatchPossible && ui.orderConfirm.checked)));
   }
   async function checkService() {
     if (location.protocol === 'file:') {
