@@ -207,13 +207,22 @@ class CanopyHandler(SimpleHTTPRequestHandler):
                     root_info = raster_dataset_info(root, path)
             except Exception:
                 subdatasets, root_info = [], None
+            preferred_subdataset = None
+            if suffix.lower() in {".h5", ".hdf5"}:
+                mapper = load_mapper()
+                direct_cube = mapper.TANAGER_SR_SUBDATASET
+                if mapper.has_tanager_ortho_cube(path):
+                    if direct_cube not in subdatasets:
+                        subdatasets.append(direct_cube)
+                    preferred_subdataset = subdatasets.index(direct_cube) + 1
             with STATE_LOCK:
                 ACTIVE_UPLOADS[upload_id] = {"path": path, "filename": filename,
                                              "subdatasets": subdatasets, "created": time.time()}
             self.send_json({"upload_id": upload_id, "filename": filename,
                             "bytes": path.stat().st_size, "subdatasets": subdatasets,
+                            "preferred_subdataset": preferred_subdataset,
                             "root_metadata": root_info,
-                            "note": "Choose the reflectance image subdataset; HDF5 containers may also list masks and geolocation arrays."}, 201)
+                            "note": "The Tanager orthorectified reflectance cube is selected directly and read by spatial windows; other HDF5 layers may be masks or ancillary data."}, 201)
         except ValueError as exc:
             self.send_json({"error": str(exc)}, 400)
         except Exception as exc:
@@ -231,8 +240,13 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             if index < 0 or index > len(upload["subdatasets"]):
                 raise ValueError(f"Choose a subdataset from 1 to {len(upload['subdatasets'])}, or 0 for the root raster.")
             target = upload["subdatasets"][index - 1] if index else upload["path"]
-            with rasterio.open(target) as src:
-                info = raster_dataset_info(src, upload["path"])
+            if target == load_mapper().TANAGER_SR_SUBDATASET:
+                mapper = load_mapper()
+                with mapper.open_raster_source(upload["path"], target) as src:
+                    info = mapper.inspect_source(src, upload["path"])
+            else:
+                with rasterio.open(target) as src:
+                    info = raster_dataset_info(src, upload["path"])
             self.send_json({"upload_id": upload_id, "filename": upload["filename"],
                             "subdataset": index, "metadata": info})
         except Exception as exc:
@@ -390,7 +404,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             row, col = int(query.get("row", [""])[0]), int(query.get("col", [""])[0])
             result = load_mapper().pixel_info(record["path"], record["source_path"],
                 record["source_dataset"], record["source_indexes"], record["model"], row, col,
-                record["value_scale"], record["value_offset"])
+                record["value_scale"], record["value_offset"], record["summary"].get("band_plan"))
             self.send_json(result)
         except Exception as exc:
             self.send_json({"error": str(exc)}, 400)
@@ -405,7 +419,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             request = self.read_json()
             result = load_mapper().roi_spectrum(record["source_path"], record["source_dataset"],
                 record["source_indexes"], request.get("vertices", []),
-                record["value_scale"], record["value_offset"])
+                record["value_scale"], record["value_offset"], record["summary"].get("band_plan"))
             result["source_metadata"].update({"crs": record["summary"]["crs"],
                                                "bounds": record["summary"]["bounds"]})
             result.update({"wavelengths": record["model"]["spectral"]["axis_values"],

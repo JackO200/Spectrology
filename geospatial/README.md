@@ -92,16 +92,23 @@ The optional local service can apply a saved Canopy PLSR model to every valid
 pixel in a georeferenced scene. Run Canopy with `Canopy.command` (macOS) or
 `Canopy.bat` (Windows), fit a spectral-only PLSR model in the browser, and save
 the reusable mapping JSON from its results. Open `mapping.html`, select that
-model and a GDAL-readable HDF5/NetCDF image subdataset or a multiband GeoTIFF,
-choose the response, and set any integer-to-reflectance scale/offset.
+model and a GDAL-readable NetCDF image subdataset or a multiband GeoTIFF. For
+Tanager ortho surface-reflectance HDF5, Canopy selects the full documented
+`HDFEOS/GRIDS/HYP/Data Fields/surface_reflectance` cube automatically instead
+of treating a GDAL one-band subdataset as the spectrum. Choose the response and
+set any required source-value scale/offset.
 
-`predict_raster.py` processes windows bounded to roughly 16,384 pixels, writes a
-Float32 prediction band with the source dimensions, CRS, and affine transform,
-and builds display overviews without changing the native prediction grid. The
-separate browser inspector downloads only a small overview and requests selected
-pixel or ROI spectra from disk. It exports the full GeoTIFF, map metadata, and
-spectrum CSV. Source and output files are temporary and deleted when the local
-service exits; download the map before closing the launcher.
+`predict_raster.py` processes spatial windows from disk and writes a Float32
+prediction band with the source dimensions, CRS, and affine transform. It
+builds display overviews without changing the native prediction grid. If
+Tanager band centers differ from the calibration axis, Canopy interpolates
+spectra onto the calibration wavelengths only within the shared range; it
+does not extrapolate. This interpolation does not model each sensor band's
+full spectral response, so sensor-transfer validation remains necessary. The
+browser inspector reads a small overview and requests selected pixel or ROI
+spectra from disk. It exports the GeoTIFF, map metadata, and spectrum CSV.
+Source and output files are temporary and deleted when the local service exits;
+download the map before closing the launcher.
 
 Most sources must already have a CRS and affine transform. Orthorectified
 Tanager HDF-EOS5 scenes are an exception: Canopy reads their `HYP` grid's EPSG

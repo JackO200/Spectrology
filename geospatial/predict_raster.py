@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 import re
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -26,6 +27,107 @@ MODEL_FORMAT = "canopy-spatial-model"
 MODEL_VERSION = 1
 PIXELS_PER_CHUNK = 16_384
 MAX_ROI_SAMPLES = 100_000
+TANAGER_SR_SUBDATASET = "CANOPY_TANAGER_ORTHO_SR::HDFEOS/GRIDS/HYP/Data Fields/surface_reflectance"
+
+
+class TanagerOrthoCube:
+    """Read the complete Tanager ortho reflectance cube by spatial HDF5 windows.
+
+    GDAL can expose individual HDF-EOS layers as misleading one-band datasets.
+    This adapter targets the documented 3D surface_reflectance array directly
+    and presents the small Rasterio interface used by Canopy's windowed mapper.
+    """
+    def __init__(self, path: Path | str):
+        import h5py
+
+        self._file = h5py.File(path, "r")
+        try:
+            self._dataset = self._file[TANAGER_SR_SUBDATASET.split("::", 1)[1]]
+        except (KeyError, OSError):
+            self._file.close()
+            raise ValueError("This HDF5 file does not contain the Tanager ortho reflectance cube.")
+        if self._dataset.ndim != 3:
+            self._file.close()
+            raise ValueError("Tanager surface_reflectance is not a 3D spectral cube.")
+        self.count, self.height, self.width = map(int, self._dataset.shape)
+        self.dtypes = (str(self._dataset.dtype),) * self.count
+        self.nodata = -9999.0
+        self._attrs = {str(key): value for key, value in self._dataset.attrs.items()}
+        raw_wavelengths = next((value for key, value in self._attrs.items()
+                                if str(key).lower().replace("_", "") in {"wavelength", "wavelengths"}), None)
+        self._wavelengths = _numbers(raw_wavelengths) if raw_wavelengths is not None else None
+        self.descriptions = tuple(f"{value:g} nm" for value in self._wavelengths) if self._wavelengths and len(self._wavelengths) == self.count else (None,) * self.count
+        metadata = _tanager_ortho_georeferencing(self, path)
+        if not metadata:
+            self._file.close()
+            raise ValueError("Tanager HDF5 does not contain a compatible orthorectified HYP grid and EPSG code.")
+        self.crs, self.transform = metadata["crs"], metadata["transform"]
+        self.georeferencing_source = metadata["source"]
+        self.bounds = tuple(array_bounds(self.height, self.width, self.transform))
+
+    def tags(self, band_index: int | None = None, ns: str | None = None) -> dict:
+        if band_index is not None:
+            return {}
+        tags = {}
+        for key, value in self._attrs.items():
+            if isinstance(value, np.ndarray):
+                value = value.tolist()
+            elif isinstance(value, np.generic):
+                value = value.item()
+            tags[key] = value
+        if self._wavelengths:
+            tags["wavelengths"] = self._wavelengths
+            tags["wavelength units"] = "nm"
+        return tags
+
+    @property
+    def gcps(self):
+        return [], None
+
+    def read(self, indexes, window=None, masked=False, **kwargs):
+        """Load only requested bands and spatial rows/columns from the cube."""
+        if window is None:
+            row_start, row_stop, col_start, col_stop = 0, self.height, 0, self.width
+        else:
+            row_start, col_start = int(window.row_off), int(window.col_off)
+            row_stop = min(self.height, row_start + int(window.height))
+            col_stop = min(self.width, col_start + int(window.width))
+        if indexes == list(range(1, self.count + 1)):
+            result = self._dataset[:, row_start:row_stop, col_start:col_stop]
+            return np.ma.masked_equal(result, self.nodata) if masked else result
+        result = np.empty((len(indexes), row_stop - row_start, col_stop - col_start), dtype=self._dataset.dtype)
+        for output_index, band in enumerate(indexes):
+            result[output_index] = self._dataset[int(band) - 1, row_start:row_stop, col_start:col_stop]
+        if masked:
+            return np.ma.masked_equal(result, self.nodata)
+        return result
+
+    def close(self):
+        self._file.close()
+
+
+@contextmanager
+def open_raster_source(source_path: Path | str, dataset_name: str | None = None):
+    """Open a Tanager cube directly or fall back to GDAL for other rasters."""
+    if dataset_name == TANAGER_SR_SUBDATASET:
+        source = TanagerOrthoCube(source_path)
+        try:
+            yield source
+        finally:
+            source.close()
+    else:
+        with rasterio.open(dataset_name or source_path) as source:
+            yield source
+
+
+def has_tanager_ortho_cube(path: Path | str) -> bool:
+    """Return true only for an HDF5 file with the expected orthorectified cube."""
+    try:
+        source = TanagerOrthoCube(path)
+        source.close()
+        return True
+    except (ImportError, OSError, KeyError, TypeError, ValueError):
+        return False
 
 
 def _numbers(value: object) -> list[float]:
@@ -88,8 +190,8 @@ def _to_nm(values: list[float], unit: str | None) -> list[float] | None:
     return None
 
 
-def align_bands(source, model: dict, confirm_order: bool) -> tuple[list[int], str, list[float]]:
-    """Match model bands to source bands by wavelength or explicit band order."""
+def align_bands(source, model: dict, confirm_order: bool) -> tuple[dict, str, list[float]]:
+    """Build a source-to-calibration band plan using wavelengths or exact order."""
     spectral = model["spectral"]
     model_axis = list(map(float, spectral["axis_values"]))
     model_unit = str(spectral["axis_unit"])
@@ -99,22 +201,57 @@ def align_bands(source, model: dict, confirm_order: bool) -> tuple[list[int], st
         model_nm = _to_nm(model_axis, {"nm": "nm", "um": "um", "cm1": "cm-1"}[model_unit])
         if raster_nm is None or model_nm is None:
             raise ValueError(f"Could not convert raster wavelength units ({source_unit or 'unspecified'}) to nm.")
-        ordered = sorted(raster_nm)
+        ordered_indexes = np.argsort(raster_nm)
+        ordered = [raster_nm[index] for index in ordered_indexes]
         steps = [b - a for a, b in zip(ordered, ordered[1:]) if b > a]
         tolerance = min(2.5, max(0.05, (min(steps) if steps else 1.0) * 0.24))
         selected, used = [], set()
         for wavelength in model_nm:
-            index = min(range(len(raster_nm)), key=lambda i: abs(raster_nm[i] - wavelength))
-            if abs(raster_nm[index] - wavelength) > tolerance or index in used:
-                raise ValueError(f"Raster wavelengths do not match the calibration within {tolerance:.3g} nm. Harmonize the sensor bands before mapping.")
-            selected.append(index + 1)
-            used.add(index)
-        return selected, f"wavelength match within {tolerance:.3g} nm", source_wavelengths
+            ordered_index = min(range(len(ordered)), key=lambda i: abs(ordered[i] - wavelength))
+            if abs(ordered[ordered_index] - wavelength) > tolerance or ordered_index in used:
+                selected = []
+                break
+            selected.append(int(ordered_indexes[ordered_index]) + 1)
+            used.add(ordered_index)
+        if selected:
+            plan = {"mode": "select", "read_indexes": selected, "lower": [], "upper": [],
+                    "weight": [], "target_wavelengths": model_axis}
+            return plan, f"wavelength match within {tolerance:.3g} nm", source_wavelengths
+        if min(model_nm) < ordered[0] or max(model_nm) > ordered[-1]:
+            raise ValueError(
+                f"Calibration wavelengths span {min(model_nm):.1f}–{max(model_nm):.1f} nm, "
+                f"but this scene spans {ordered[0]:.1f}–{ordered[-1]:.1f} nm. "
+                "Canopy will not extrapolate; train/export the calibration using wavelengths covered by this sensor."
+            )
+        upper = np.searchsorted(ordered, model_nm, side="left").clip(0, len(ordered) - 1)
+        lower = np.maximum(upper - 1, 0)
+        exact = np.isclose(np.asarray(ordered)[upper], model_nm, atol=1e-9)
+        lower[exact] = upper[exact]
+        span = np.asarray(ordered)[upper] - np.asarray(ordered)[lower]
+        weight = np.divide(model_nm - np.asarray(ordered)[lower], span,
+                           out=np.zeros_like(model_nm), where=span != 0)
+        return ({"mode": "interpolate", "read_indexes": [int(i) + 1 for i in ordered_indexes],
+                 "lower": lower.tolist(), "upper": upper.tolist(), "weight": weight.tolist(),
+                 "target_wavelengths": model_axis},
+                "linear wavelength interpolation onto the calibration grid (no extrapolation)", source_wavelengths)
     if source.count != len(spectral["columns"]):
         raise ValueError(f"No usable wavelength metadata were found. The raster has {source.count} bands and the model has {len(spectral['columns'])}; equal band counts are required for explicit band-order matching.")
     if not confirm_order:
         raise ValueError("Raster wavelength metadata are unavailable. Confirm that the raster bands exactly match the saved model's band order.")
-    return list(range(1, source.count + 1)), "user-confirmed identical band order", source_wavelengths or []
+    indexes = list(range(1, source.count + 1))
+    return ({"mode": "select", "read_indexes": indexes, "lower": [], "upper": [],
+             "weight": [], "target_wavelengths": model_axis},
+            "user-confirmed identical band order", source_wavelengths or [])
+
+
+def _apply_band_plan(matrix: np.ndarray, plan: dict) -> np.ndarray:
+    """Reorder/select bands or linearly interpolate spectra onto the model grid."""
+    if plan["mode"] == "select":
+        return matrix
+    lower = np.asarray(plan["lower"], dtype=np.intp)
+    upper = np.asarray(plan["upper"], dtype=np.intp)
+    weight = np.asarray(plan["weight"], dtype=np.float64)
+    return matrix[:, lower] * (1 - weight) + matrix[:, upper] * weight
 
 
 def validate_model(model: dict) -> None:
@@ -208,13 +345,14 @@ def inspect_source(source, source_path: Path | str | None = None) -> dict:
     """Return geospatial and spectral metadata without reading image values."""
     wavelengths, wavelength_unit = wavelengths_from_dataset(source)
     crs_obj, transform_obj = source.crs, source.transform
-    georef_source = "Raster dataset" if crs_obj and not transform_obj.is_identity else None
+    georef_source = getattr(source, "georeferencing_source", "Raster dataset") if crs_obj and not transform_obj.is_identity else None
     if not crs_obj or transform_obj.is_identity:
         recovered = _tanager_ortho_georeferencing(source, source_path)
         if recovered:
             crs_obj, transform_obj, georef_source = recovered["crs"], recovered["transform"], recovered["source"]
     affine_valid = crs_obj is not None and transform_obj is not None and not transform_obj.is_identity
     bounds = list(array_bounds(source.height, source.width, transform_obj)) if affine_valid else list(source.bounds)
+    wavelengths_nm = _to_nm(wavelengths, wavelength_unit) if wavelengths else None
     gcps, gcps_crs = source.gcps
     return {
         "width": source.width, "height": source.height, "bands": source.count,
@@ -222,6 +360,7 @@ def inspect_source(source, source_path: Path | str | None = None) -> dict:
         "dtype": list(source.dtypes), "nodata": source.nodata,
         "descriptions": list(source.descriptions), "tags": source.tags(),
         "wavelengths": wavelengths, "wavelength_unit": wavelength_unit,
+        "wavelength_range_nm": [min(wavelengths_nm), max(wavelengths_nm)] if wavelengths_nm else None,
         "georeferenced": bool(affine_valid), "georeferencing_source": georef_source, "gcp_count": len(gcps),
         "gcp_crs": str(gcps_crs) if gcps_crs else None,
         "georeferencing_note": None if affine_valid else "A CRS plus affine transform is required. Tanager ortho HDF-EOS5 grids are read from internal metadata; swath/Basic HDF5 scenes must first be orthorectified.",
@@ -266,12 +405,11 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
         raise ValueError("Raster signal scale must be finite and nonzero; offset must be finite.")
     if not 0 <= response_index < len(model["response_names"]):
         raise ValueError("The selected response is not present in this saved model.")
-    target = dataset_name or source_path
-    with rasterio.open(target) as source:
+    with open_raster_source(source_path, dataset_name) as source:
         metadata = inspect_source(source, source_path)
         if not metadata["georeferenced"]:
             raise ValueError(metadata["georeferencing_note"])
-        indexes, alignment, source_wavelengths = align_bands(source, model, confirm_order)
+        band_plan, alignment, source_wavelengths = align_bands(source, model, confirm_order)
         free_bytes = __import__("shutil").disk_usage(output_path.parent).free
         estimated = source.width * source.height * 4
         if estimated > max(0, free_bytes - min(512 * 1024 * 1024, free_bytes // 10)):
@@ -286,7 +424,9 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
         response_name = model["response_names"][response_index]
         prediction_min, prediction_max, prediction_sum, valid_count = math.inf, -math.inf, 0.0, 0
         tile_width = min(256, source.width)
-        tile_height = max(1, min(128, PIXELS_PER_CHUNK // tile_width))
+        # Bound decoded/interpolated spectral arrays by number of values, not
+        # just pixels; high-band cubes otherwise make each window too large.
+        tile_height = max(1, min(128, 1_500_000 // (tile_width * max(source.count, len(model["spectral"]["columns"])))) )
         total = math.ceil(source.width / tile_width) * math.ceil(source.height / tile_height)
         completed = 0
         with rasterio.open(output_path, "w", **profile) as destination:
@@ -307,15 +447,16 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
                 for left in range(0, source.width, tile_width):
                     cols = min(tile_width, source.width - left)
                     window = Window(left, top, cols, rows)
-                    raster = source.read(indexes, window=window, masked=False)
-                    matrix = np.moveaxis(raster, 0, -1).reshape(-1, len(indexes))
+                    raster = source.read(band_plan["read_indexes"], window=window, masked=False)
+                    matrix = np.moveaxis(raster, 0, -1).reshape(-1, len(band_plan["read_indexes"]))
                     invalid = ~np.isfinite(matrix).all(axis=1)
                     if source.nodata is not None:
                         invalid |= (matrix == source.nodata).any(axis=1)
                     prediction = np.full(matrix.shape[0], -9999.0, dtype=np.float32)
                     valid = ~invalid
                     if valid.any():
-                        values = _predict(matrix[valid], model, response_index, value_scale, value_offset)
+                        aligned = _apply_band_plan(matrix[valid], band_plan)
+                        values = _predict(aligned, model, response_index, value_scale, value_offset)
                         finite = np.isfinite(values)
                         valid_positions = np.flatnonzero(valid)
                         prediction[valid_positions[~finite]] = -9999.0
@@ -339,7 +480,9 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
             raise ValueError("No finite pixels could be predicted. Check raster nodata and signal scaling.")
         return {
             "width": source.width, "height": source.height, "bands": 1,
-            "source_bands": source.count, "selected_bands_1_based": indexes,
+            "source_bands": source.count, "selected_bands_1_based": band_plan["read_indexes"],
+            "target_bands": len(model["spectral"]["columns"]),
+            "band_plan": band_plan,
             "crs": metadata["crs"], "bounds": metadata["bounds"],
             "transform": metadata["transform"], "nodata": -9999.0,
             "wavelengths": model["spectral"]["axis_values"],
@@ -369,16 +512,19 @@ def preview_values(map_path: Path, max_width: int = 1200, max_height: int = 800)
 
 def pixel_info(map_path: Path, source_path: Path, source_name: str | None,
                source_indexes: list[int], model: dict, row: int, col: int,
-               value_scale: float, value_offset: float) -> dict:
+               value_scale: float, value_offset: float, band_plan: dict | None = None) -> dict:
     """Read one predicted map value and its aligned raw/calibration-scaled spectrum."""
-    with rasterio.open(map_path) as output, rasterio.open(source_name or source_path) as source:
+    with rasterio.open(map_path) as output, open_raster_source(source_path, source_name) as source:
         if not (0 <= row < source.height and 0 <= col < source.width):
             raise ValueError("Pixel coordinates are outside this raster.")
         spectrum = source.read(source_indexes, window=Window(col, row, 1, 1), masked=False)[:, 0, 0].astype(float)
+        valid_spectrum = np.isfinite(spectrum).all() and (source.nodata is None or not np.any(spectrum == source.nodata))
+        if band_plan:
+            spectrum = _apply_band_plan(spectrum.reshape(1, -1), band_plan)[0]
         prediction = float(output.read(1, window=Window(col, row, 1, 1))[0, 0])
         x, y = rasterio.transform.xy(output.transform, row, col, offset="center")
         tags = source.tags()
-        valid_spectrum = np.isfinite(spectrum).all() and (source.nodata is None or not np.any(spectrum == source.nodata))
+        valid_spectrum = valid_spectrum and np.isfinite(spectrum).all()
         return {"row": row, "column": col, "x": x, "y": y,
                 "crs": str(output.crs), "sampled_spectrum": (spectrum * value_scale + value_offset).tolist() if valid_spectrum else [None] * len(spectrum),
                 "wavelengths": model["spectral"]["axis_values"],
@@ -388,11 +534,12 @@ def pixel_info(map_path: Path, source_path: Path, source_name: str | None,
 
 
 def roi_spectrum(source_path: Path, dataset_name: str | None, source_indexes: list[int],
-                 vertices: list[list[float]], value_scale: float, value_offset: float) -> dict:
+                 vertices: list[list[float]], value_scale: float, value_offset: float,
+                 band_plan: dict | None = None) -> dict:
     """Stream a polygon ROI over pixel space and return sampled mean/SD spectrum."""
     if len(vertices) < 3:
         raise ValueError("Draw at least three vertices to define a spectral ROI.")
-    with rasterio.open(dataset_name or source_path) as source:
+    with open_raster_source(source_path, dataset_name) as source:
         cols = np.asarray([point[0] for point in vertices], dtype=float)
         rows = np.asarray([point[1] for point in vertices], dtype=float)
         left = max(0, int(math.floor(cols.min())))
@@ -410,8 +557,9 @@ def roi_spectrum(source_path: Path, dataset_name: str | None, source_indexes: li
         stride_y = max(1, math.ceil(math.sqrt(area / MAX_ROI_SAMPLES / aspect)))
         x_centers = np.arange(left, right, stride_x, dtype=float) + 0.5
         y_centers = np.arange(top, bottom, stride_y, dtype=float) + 0.5
-        sums = np.zeros(len(source_indexes), dtype=np.float64)
-        sums_sq = np.zeros(len(source_indexes), dtype=np.float64)
+        output_band_count = len(band_plan["target_wavelengths"]) if band_plan else len(source_indexes)
+        sums = np.zeros(output_band_count, dtype=np.float64)
+        sums_sq = np.zeros(output_band_count, dtype=np.float64)
         count = 0
         for y_center in y_centers:
             row = int(y_center - 0.5)
@@ -436,7 +584,10 @@ def roi_spectrum(source_path: Path, dataset_name: str | None, source_indexes: li
                 if source.nodata is not None:
                     valid &= (sample != source.nodata).all(axis=0)
                 if valid.any():
-                    sample = sample[:, valid] * value_scale + value_offset
+                    sample = sample[:, valid].T
+                    if band_plan:
+                        sample = _apply_band_plan(sample, band_plan)
+                    sample = (sample * value_scale + value_offset).T
                     sums += sample.sum(axis=1)
                     sums_sq += np.square(sample).sum(axis=1)
                     count += sample.shape[1]

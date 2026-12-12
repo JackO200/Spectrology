@@ -39,14 +39,20 @@
     let message = 'Load a mapping model and a georeferenced spectral scene.';
     const modelBandCount = model?.spectral?.columns?.length || 0;
     const sceneBandCount = sceneInfo?.bands || 0;
-    const wavelengthMatchPossible = Boolean(sceneInfo?.wavelengths && sceneInfo.wavelengths.length === sceneBandCount && sceneInfo.wavelengths.length >= modelBandCount && ['nm', 'um', 'cm1'].includes(model?.spectral?.axis_unit));
+    const modelValues = model?.spectral?.axis_values || [];
+    const modelUnit = model?.spectral?.axis_unit;
+    const modelNm = modelUnit === 'nm' ? modelValues : modelUnit === 'um' ? modelValues.map(value => value * 1000) : modelUnit === 'cm1' ? modelValues.map(value => value > 0 ? 1e7 / value : NaN) : [];
+    const sceneRangeNm = sceneInfo?.wavelength_range_nm;
+    const hasWavelengthMetadata = Boolean(sceneInfo?.wavelengths && sceneInfo.wavelengths.length === sceneBandCount && sceneRangeNm && modelNm.length === modelBandCount && modelNm.every(Number.isFinite));
+    const wavelengthMatchPossible = Boolean(hasWavelengthMetadata && Math.min(...modelNm) >= sceneRangeNm[0] && Math.max(...modelNm) <= sceneRangeNm[1]);
     const bandOrderMatchPossible = Boolean(modelBandCount && sceneBandCount === modelBandCount);
     if (!localReady) message = 'Start Canopy with Canopy.command or Canopy.bat to enable local mapping.';
     else if (model && !model.additional_predictors?.length && !uploadId) message = 'Choose a georeferenced spectral scene.';
     else if (uploadId && sceneInfo && !sceneInfo.georeferenced) message = sceneInfo.georeferencing_note || 'This subdataset needs a CRS and affine transform.';
     else if (model?.additional_predictors?.length) message = 'This model includes field-level predictors; export a spectral-only calibration for raster mapping.';
+    else if (model && sceneInfo && hasWavelengthMetadata && !wavelengthMatchPossible) message = `Calibration range ${Math.min(...modelNm).toFixed(1)}–${Math.max(...modelNm).toFixed(1)} nm exceeds sensor coverage (${sceneRangeNm[0].toFixed(1)}–${sceneRangeNm[1].toFixed(1)} nm). Canopy will not extrapolate.`;
     else if (model && sceneInfo && !wavelengthMatchPossible && !bandOrderMatchPossible) message = `Selected subdataset has ${sceneBandCount.toLocaleString()} band${sceneBandCount === 1 ? '' : 's'}; this model requires ${modelBandCount.toLocaleString()}. Choose the full reflectance cube or a calibration with matching spectral bands.`;
-    else if (model && sceneInfo) message = wavelengthMatchPossible ? 'Model and scene loaded. Confirm signal scaling, then map.' : 'Confirm exact band order to enable mapping.';
+    else if (model && sceneInfo) message = wavelengthMatchPossible ? `${sceneBandCount === modelBandCount ? 'Bands align.' : 'Sensor bands will be interpolated to the calibration wavelength grid within the shared range.'} Confirm signal scaling, then map.` : 'Confirm exact band order to enable mapping.';
     ui.readiness.textContent = message;
     const scale = Number(ui.scale.value), offset = Number(ui.offset.value);
     ui.orderConfirm.disabled = !bandOrderMatchPossible || wavelengthMatchPossible;
@@ -78,6 +84,18 @@
       request.send(file);
     });
   }
+  function populateSubdatasets(result) {
+    ui.subdataset.replaceChildren();
+    if (result.subdatasets?.length) result.subdatasets.forEach((name, index) => {
+      const label = name.startsWith('CANOPY_TANAGER_ORTHO_SR::')
+        ? 'Tanager ortho surface reflectance · complete spectral cube'
+        : `${index + 1} · ${name}`;
+      ui.subdataset.add(new Option(label, String(index + 1)));
+    });
+    else ui.subdataset.add(new Option('Root raster', '0'));
+    if (result.preferred_subdataset) ui.subdataset.value = String(result.preferred_subdataset);
+    ui.subdataset.disabled = false;
+  }
   function populateMetadata(info) {
     sceneInfo = info.metadata;
     ui.sceneMetadata.replaceChildren(); ui.sceneMetadata.hidden = false;
@@ -89,6 +107,7 @@
       ['Affine transform', (sceneInfo.transform || []).map(value => Number(value).toPrecision(7)).join(', ')],
       ['Bounds', (sceneInfo.bounds || []).map(value => Number(value).toPrecision(7)).join(', ')],
       ['Wavelength metadata', sceneInfo.wavelengths ? `${sceneInfo.wavelengths.length} bands · ${sceneInfo.wavelength_unit || 'unit not reported'}` : 'Not detected'],
+      ['Wavelength coverage', sceneInfo.wavelength_range_nm ? `${sceneInfo.wavelength_range_nm[0].toFixed(1)}–${sceneInfo.wavelength_range_nm[1].toFixed(1)} nm` : 'Not detected'],
       ['NoData', sceneInfo.nodata ?? 'Not reported']
     ];
     rows.forEach(([name, value]) => { const block = document.createElement('div'), term = document.createElement('dt'), desc = document.createElement('dd'); term.textContent = name; desc.textContent = value; block.append(term, desc); ui.sceneMetadata.append(block); });
@@ -122,10 +141,7 @@
     uploadId = ''; sceneInfo = null; ui.sceneMetadata.hidden = true; ui.run.disabled = true;
     ui.sceneStatus.textContent = `Preparing local upload · ${(file.size / 1e9).toFixed(2)} GB…`;
     try {
-      const result = await uploadScene(file); uploadId = result.upload_id; ui.subdataset.replaceChildren();
-      if (result.subdatasets?.length) result.subdatasets.forEach((name, index) => ui.subdataset.add(new Option(`${index + 1} · ${name}`, String(index + 1))));
-      else ui.subdataset.add(new Option('Root raster', '0'));
-      ui.subdataset.disabled = false; await inspectSubdataset();
+      const result = await uploadScene(file); uploadId = result.upload_id; populateSubdatasets(result); await inspectSubdataset();
     } catch (error) { ui.sceneStatus.textContent = error.message; setReadyMessage(); }
   });
   // Make the visible scene card a true drop target for very large local files.
@@ -139,10 +155,7 @@
     uploadId = ''; sceneInfo = null; ui.sceneMetadata.hidden = true; ui.run.disabled = true;
     ui.sceneStatus.textContent = `Preparing local upload · ${(file.size / 1e9).toFixed(2)} GB…`;
     uploadScene(file).then(result => {
-      uploadId = result.upload_id; ui.subdataset.replaceChildren();
-      if (result.subdatasets?.length) result.subdatasets.forEach((name, index) => ui.subdataset.add(new Option(`${index + 1} · ${name}`, String(index + 1))));
-      else ui.subdataset.add(new Option('Root raster', '0'));
-      ui.subdataset.disabled = false; return inspectSubdataset();
+      uploadId = result.upload_id; populateSubdatasets(result); return inspectSubdataset();
     }).catch(error => { ui.sceneStatus.textContent = error.message; setReadyMessage(); });
   });
   ui.subdataset.addEventListener('change', inspectSubdataset);

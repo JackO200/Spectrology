@@ -39,7 +39,7 @@
         <label class="mapping-file-card"><span class="chart-index">SPECTRAL SCENE</span><b>Georeferenced HDF5 / NetCDF / GeoTIFF</b><input id="mappingSceneFile" type="file" accept=".h5,.hdf5,.nc,.nc4,.tif,.tiff" disabled><small id="mappingSceneStatus">Large scenes stream to temporary local disk in bounded chunks.</small></label>
       </div>
       <div class="mapping-options-grid">
-        <label>Raster image subdataset<select id="mappingSubdataset" disabled><option value="0">Select a scene first</option></select></label>
+        <label>Raster dataset / spectral cube<select id="mappingSubdataset" disabled><option value="0">Select a scene first</option></select></label>
         <label>Response to map<select id="mappingResponse" disabled><option value="">Load a model first</option></select></label>
         <label>Output GeoTIFF name<input id="mappingOutputName" type="text" value="canopy_trait_prediction.tif"></label>
         <label>Source value scale<input id="mappingValueScale" type="number" step="any" value="1"><small>Applied before the saved model. Example: integer reflectance × 0.0001.</small></label>
@@ -47,7 +47,7 @@
       </div>
       <label class="mapping-confirm"><input id="mappingBandOrderConfirm" type="checkbox"> Wavelength metadata are unavailable: I confirm that raster bands match the saved model's exact band order.</label>
       <dl id="mappingSceneMetadata" class="local-raster-metadata" hidden></dl>
-      <p class="mapping-warning"><b>Georeferencing:</b> Canopy reads the embedded HDF-EOS5 grid metadata from Tanager orthorectified surface-reflectance HDF5 products when GDAL does not expose their CRS and affine transform. Tanager Basic/swath scenes, GCP/RPC-only imagery, and scenes with latitude/longitude arrays still need sensor-aware orthorectification before mapping.</p>
+      <p class="mapping-warning"><b>HDF5 and wavelength handling:</b> For Tanager orthorectified scenes, Canopy selects the complete surface-reflectance cube and streams spatial windows from disk; it does not send the full cube through browser memory. If calibration and sensor band centers differ, Canopy linearly interpolates only within their shared wavelength range and will not extrapolate. Sensor response differences still matter for model transfer. Tanager Basic/swath scenes, GCP/RPC-only imagery, and scenes with latitude/longitude arrays need sensor-aware orthorectification before mapping.</p>
       <div class="local-job-actions"><button id="runMappingJob" class="primary-btn" type="button" disabled>Map full-resolution scene <span>→</span></button><span id="mappingReadiness" role="status" aria-live="polite">Start Canopy with Canopy.command or Canopy.bat to enable the local mapper.</span></div>
       <div class="local-job-progress" id="mappingProgress" hidden><div><span id="mappingProgressBar"></span></div><p id="mappingProgressText"></p></div>
       <div class="mapping-complete" id="mappingComplete" hidden><div><b id="mappingCompleteTitle">Map ready</b><p id="mappingCompleteSummary"></p></div><a id="openMapInspector" class="primary-btn">Inspect map and spectra <span>↗</span></a></div>
