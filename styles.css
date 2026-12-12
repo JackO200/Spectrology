@@ -812,6 +812,10 @@ html[data-theme="dark"] .reference-results-table tbody tr.is-selected{background
 .compare-spectrum-legend i{display:inline-block;width:20px;border-top:3px solid #8fc49a}
 .compare-spectrum-legend .reference-key{border-color:#e2b879}
 .compare-spectrum-button{white-space:nowrap}
+.trait-mapping-handoff{margin:14px 0 18px;font-size:14px;line-height:1.65}
+.trait-mapping-handoff ol{margin:10px 0;padding-left:24px}
+.trait-mapping-handoff li+li{margin-top:6px}
+.trait-mapping-handoff p{margin:10px 0 0}
 html[data-theme="dark"] .compare-spectrum-detail{background:#202c24;border-color:#4a5d4e}
 html[data-theme="dark"] .compare-spectrum-detail>p,
 html[data-theme="dark"] .compare-spectrum-legend{color:#d0ddd1}
