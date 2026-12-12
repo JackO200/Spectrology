@@ -36,7 +36,7 @@ Use the local launcher for geospatial workflows. **In-house processing** inspect
 
 For trait mapping, first run a spectral-only PLSR calibration. Choose **Export local mapping inputs (.zip)** to save the model, spectral band catalog, matched calibration matrix, and run manifest. On the **Full-resolution mapping** page in local mode, select the exported model and a compatible, georeferenced scene. Canopy writes a native-grid prediction GeoTIFF and provides map, pixel/ROI spectrum, and metadata inspection and export.
 
-Scene support depends on the GDAL-readable layout and georeferencing in the file. Review wavelengths or band order, units, scale/offset, masks, and calibration domain before mapping. Scenes without a usable CRS/affine transform or supported image subdataset may need sensor-specific preparation first. The map uses the final full-data fit and does not estimate per-pixel uncertainty or establish transferability.
+Scene support depends on the GDAL-readable layout and georeferencing in the file. Review wavelengths or band order, units, scale/offset, masks, and calibration domain before mapping. Scenes without a usable CRS/affine transform or supported image subdataset may need sensor-specific preparation first. When wavelength ranges overlap only partially, raw or mean-centered models can opt into shared-range mapping: Canopy interpolates within sensor coverage, omits calibration wavelengths outside that range, and records the reduced spectral support. Validate these predictions against independent field data; SNV/vector models require a calibration covering the full range. The map uses the final full-data fit and does not estimate per-pixel uncertainty or establish transferability.
 
 ## Examples, custom analysis, and data
 

@@ -334,7 +334,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
                 upload["path"], dataset_name, output_path, model, response_index,
                 bool(request.get("confirm_band_order")),
                 float(request.get("value_scale", 1.0)), float(request.get("value_offset", 0.0)),
-                update_progress,
+                update_progress, bool(request.get("allow_partial_spectral_range")),
             )
             map_id = job_id
             map_record = {"map_id": map_id, "path": output_path, "source_path": upload["path"],
@@ -422,7 +422,11 @@ class CanopyHandler(SimpleHTTPRequestHandler):
                 record["value_scale"], record["value_offset"], record["summary"].get("band_plan"))
             result["source_metadata"].update({"crs": record["summary"]["crs"],
                                                "bounds": record["summary"]["bounds"]})
-            result.update({"wavelengths": record["model"]["spectral"]["axis_values"],
+            plan = record["summary"].get("band_plan") or {}
+            model_axis = record["model"]["spectral"]["axis_values"]
+            indexes = plan.get("model_indexes")
+            wavelengths = [model_axis[index] for index in indexes] if indexes is not None else model_axis
+            result.update({"wavelengths": wavelengths,
                            "wavelength_unit": record["model"]["spectral"]["axis_unit"]})
             self.send_json(result)
         except Exception as exc:

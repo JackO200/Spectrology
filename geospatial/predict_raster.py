@@ -190,8 +190,14 @@ def _to_nm(values: list[float], unit: str | None) -> list[float] | None:
     return None
 
 
-def align_bands(source, model: dict, confirm_order: bool) -> tuple[dict, str, list[float]]:
-    """Build a source-to-calibration band plan using wavelengths or exact order."""
+def align_bands(source, model: dict, confirm_order: bool,
+                allow_partial_range: bool = False) -> tuple[dict, str, list[float]]:
+    """Build a source-to-calibration band plan using wavelengths or exact order.
+
+    Partial-range mode is deliberately restricted to raw or mean-centered
+    calibrations. Unavailable edge wavelengths are omitted from the linear
+    predictor; raster values are interpolated only inside sensor coverage.
+    """
     spectral = model["spectral"]
     model_axis = list(map(float, spectral["axis_values"]))
     model_unit = str(spectral["axis_unit"])
@@ -217,23 +223,39 @@ def align_bands(source, model: dict, confirm_order: bool) -> tuple[dict, str, li
             plan = {"mode": "select", "read_indexes": selected, "lower": [], "upper": [],
                     "weight": [], "target_wavelengths": model_axis}
             return plan, f"wavelength match within {tolerance:.3g} nm", source_wavelengths
-        if min(model_nm) < ordered[0] or max(model_nm) > ordered[-1]:
+        partial = min(model_nm) < ordered[0] or max(model_nm) > ordered[-1]
+        if partial and not allow_partial_range:
             raise ValueError(
                 f"Calibration wavelengths span {min(model_nm):.1f}–{max(model_nm):.1f} nm, "
                 f"but this scene spans {ordered[0]:.1f}–{ordered[-1]:.1f} nm. "
                 "Canopy will not extrapolate; train/export the calibration using wavelengths covered by this sensor."
             )
-        upper = np.searchsorted(ordered, model_nm, side="left").clip(0, len(ordered) - 1)
+        if partial:
+            if model.get("preprocessing") not in {"none", "center"}:
+                raise ValueError("Shared wavelength-range mapping is currently supported only for raw or mean-centered calibration models. Refit using the sensor's wavelength range for SNV or vector preprocessing.")
+            model_indexes = np.flatnonzero((np.asarray(model_nm) >= ordered[0]) & (np.asarray(model_nm) <= ordered[-1]))
+            if len(model_indexes) < 2:
+                raise ValueError("The scene and calibration share fewer than two model wavelengths; mapping cannot proceed.")
+            target_nm = np.asarray(model_nm)[model_indexes]
+        else:
+            model_indexes = np.arange(len(model_nm))
+            target_nm = np.asarray(model_nm)
+        upper = np.searchsorted(ordered, target_nm, side="left").clip(0, len(ordered) - 1)
         lower = np.maximum(upper - 1, 0)
-        exact = np.isclose(np.asarray(ordered)[upper], model_nm, atol=1e-9)
+        exact = np.isclose(np.asarray(ordered)[upper], target_nm, atol=1e-9)
         lower[exact] = upper[exact]
         span = np.asarray(ordered)[upper] - np.asarray(ordered)[lower]
-        weight = np.divide(model_nm - np.asarray(ordered)[lower], span,
-                           out=np.zeros_like(model_nm), where=span != 0)
+        weight = np.divide(target_nm - np.asarray(ordered)[lower], span,
+                           out=np.zeros_like(target_nm), where=span != 0)
+        alignment = (f"shared wavelength range {min(target_nm):.1f}–{max(target_nm):.1f} nm; "
+                     f"{len(model_indexes):,}/{len(model_axis):,} calibration bands used; no extrapolation"
+                     if partial else "linear wavelength interpolation onto the calibration grid (no extrapolation)")
         return ({"mode": "interpolate", "read_indexes": [int(i) + 1 for i in ordered_indexes],
                  "lower": lower.tolist(), "upper": upper.tolist(), "weight": weight.tolist(),
-                 "target_wavelengths": model_axis},
-                "linear wavelength interpolation onto the calibration grid (no extrapolation)", source_wavelengths)
+                 "target_wavelengths": [model_axis[int(i)] for i in model_indexes],
+                 "model_indexes": model_indexes.tolist(),
+                 "requested_model_bands": len(model_axis)},
+                alignment, source_wavelengths)
     if source.count != len(spectral["columns"]):
         raise ValueError(f"No usable wavelength metadata were found. The raster has {source.count} bands and the model has {len(spectral['columns'])}; equal band counts are required for explicit band-order matching.")
     if not confirm_order:
@@ -375,12 +397,16 @@ def _model_arrays(model: dict):
 
 
 def _predict(matrix: np.ndarray, model: dict, response_index: int,
-             value_scale: float, value_offset: float) -> np.ndarray:
+             value_scale: float, value_offset: float,
+             model_indexes: list[int] | None = None) -> np.ndarray:
     """Apply signal scaling, saved per-spectrum preprocessing, and PLSR mapping."""
     x = matrix.astype(np.float64, copy=False) * value_scale + value_offset
     mode = model["preprocessing"]
+    indexes = np.asarray(model_indexes if model_indexes is not None else range(len(model["x_mean"])), dtype=np.intp)
+    if x.shape[1] != len(indexes):
+        raise ValueError("Aligned raster bands do not match the model's selected wavelength range.")
     if mode == "center":
-        x = x - np.asarray(model["spectral_center"], dtype=np.float64)
+        x = x - np.asarray(model["spectral_center"], dtype=np.float64)[indexes]
     elif mode == "snv":
         means = x.mean(axis=1, keepdims=True)
         deviations = x.std(axis=1, ddof=1, keepdims=True)
@@ -390,15 +416,14 @@ def _predict(matrix: np.ndarray, model: dict, response_index: int,
         norms = np.linalg.norm(x, axis=1, keepdims=True)
         norms[norms < 1e-12] = 1.0
         x = x / norms
-    spectral_center, x_mean, coefficients, y_mean = _model_arrays(model)
-    del spectral_center
-    return ((x - x_mean) @ coefficients + y_mean)[:, response_index]
+    _, x_mean, coefficients, y_mean = _model_arrays(model)
+    return ((x - x_mean[indexes]) @ coefficients[indexes, :] + y_mean)[:, response_index]
 
 
 def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path: Path,
                        model: dict, response_index: int, confirm_order: bool,
                        value_scale: float = 1.0, value_offset: float = 0.0,
-                       progress_callback=None) -> dict:
+                       progress_callback=None, allow_partial_range: bool = False) -> dict:
     """Predict every valid source pixel at native dimensions, one bounded window at a time."""
     validate_model(model)
     if not math.isfinite(value_scale) or value_scale == 0 or not math.isfinite(value_offset):
@@ -409,7 +434,7 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
         metadata = inspect_source(source, source_path)
         if not metadata["georeferenced"]:
             raise ValueError(metadata["georeferencing_note"])
-        band_plan, alignment, source_wavelengths = align_bands(source, model, confirm_order)
+        band_plan, alignment, source_wavelengths = align_bands(source, model, confirm_order, allow_partial_range)
         free_bytes = __import__("shutil").disk_usage(output_path.parent).free
         estimated = source.width * source.height * 4
         if estimated > max(0, free_bytes - min(512 * 1024 * 1024, free_bytes // 10)):
@@ -437,6 +462,8 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
                 "CANOPY_RESPONSE": str(response_name),
                 "CANOPY_PREPROCESSING": str(model["preprocessing"]),
                 "CANOPY_BAND_ALIGNMENT": alignment,
+                "CANOPY_MODEL_BANDS_USED": str(len(band_plan.get("model_indexes", range(len(model["spectral"]["columns"]))))),
+                "CANOPY_MODEL_BANDS_OMITTED": str(len(model["spectral"]["columns"]) - len(band_plan.get("model_indexes", range(len(model["spectral"]["columns"]))))),
                 "CANOPY_VALUE_SCALE": str(value_scale),
                 "CANOPY_VALUE_OFFSET": str(value_offset),
                 "CANOPY_CREATED_UTC": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -456,7 +483,8 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
                     valid = ~invalid
                     if valid.any():
                         aligned = _apply_band_plan(matrix[valid], band_plan)
-                        values = _predict(aligned, model, response_index, value_scale, value_offset)
+                        values = _predict(aligned, model, response_index, value_scale, value_offset,
+                                          band_plan.get("model_indexes"))
                         finite = np.isfinite(values)
                         valid_positions = np.flatnonzero(valid)
                         prediction[valid_positions[~finite]] = -9999.0
@@ -481,7 +509,8 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
         return {
             "width": source.width, "height": source.height, "bands": 1,
             "source_bands": source.count, "selected_bands_1_based": band_plan["read_indexes"],
-            "target_bands": len(model["spectral"]["columns"]),
+            "target_bands": len(band_plan.get("model_indexes", model["spectral"]["columns"])),
+            "model_bands_omitted": len(model["spectral"]["columns"]) - len(band_plan.get("model_indexes", model["spectral"]["columns"])),
             "band_plan": band_plan,
             "crs": metadata["crs"], "bounds": metadata["bounds"],
             "transform": metadata["transform"], "nodata": -9999.0,
@@ -527,7 +556,7 @@ def pixel_info(map_path: Path, source_path: Path, source_name: str | None,
         valid_spectrum = valid_spectrum and np.isfinite(spectrum).all()
         return {"row": row, "column": col, "x": x, "y": y,
                 "crs": str(output.crs), "sampled_spectrum": (spectrum * value_scale + value_offset).tolist() if valid_spectrum else [None] * len(spectrum),
-                "wavelengths": model["spectral"]["axis_values"],
+                "wavelengths": band_plan["target_wavelengths"] if band_plan else model["spectral"]["axis_values"],
                 "wavelength_unit": model["spectral"]["axis_unit"],
                 "prediction": prediction if math.isfinite(prediction) and prediction != output.nodata else None,
                 "source_metadata": tags}

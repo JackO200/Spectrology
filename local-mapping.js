@@ -6,7 +6,9 @@
     service: $('mappingServiceStatus'), model: $('mappingModelFile'), modelStatus: $('mappingModelStatus'),
     scene: $('mappingSceneFile'), sceneStatus: $('mappingSceneStatus'), subdataset: $('mappingSubdataset'),
     response: $('mappingResponse'), output: $('mappingOutputName'), scale: $('mappingValueScale'),
-    offset: $('mappingValueOffset'), orderConfirm: $('mappingBandOrderConfirm'), sceneMetadata: $('mappingSceneMetadata'),
+    offset: $('mappingValueOffset'), orderConfirm: $('mappingBandOrderConfirm'),
+    partialRange: $('mappingPartialRangeConfirm'), partialRangeLabel: $('mappingPartialRangeLabel'),
+    sceneMetadata: $('mappingSceneMetadata'),
     run: $('runMappingJob'), readiness: $('mappingReadiness'), progress: $('mappingProgress'),
     progressBar: $('mappingProgressBar'), progressText: $('mappingProgressText'), complete: $('mappingComplete'),
     completeTitle: $('mappingCompleteTitle'), completeSummary: $('mappingCompleteSummary'), open: $('openMapInspector'),
@@ -45,19 +47,31 @@
     const sceneRangeNm = sceneInfo?.wavelength_range_nm;
     const hasWavelengthMetadata = Boolean(sceneInfo?.wavelengths && sceneInfo.wavelengths.length === sceneBandCount && sceneRangeNm && modelNm.length === modelBandCount && modelNm.every(Number.isFinite));
     const wavelengthMatchPossible = Boolean(hasWavelengthMetadata && Math.min(...modelNm) >= sceneRangeNm[0] && Math.max(...modelNm) <= sceneRangeNm[1]);
+    const partialRangePossible = Boolean(hasWavelengthMetadata && !wavelengthMatchPossible
+      && Math.max(...modelNm) > sceneRangeNm[0] && Math.min(...modelNm) < sceneRangeNm[1]
+      && ['none', 'center'].includes(model?.preprocessing));
+    if (ui.partialRangeLabel) ui.partialRangeLabel.hidden = !partialRangePossible;
+    if (!partialRangePossible && ui.partialRange) ui.partialRange.checked = false;
+    const modelBandIndexes = hasWavelengthMetadata
+      ? modelNm.map((value, index) => value >= sceneRangeNm[0] && value <= sceneRangeNm[1] ? index : -1).filter(index => index >= 0)
+      : [];
     const bandOrderMatchPossible = Boolean(modelBandCount && sceneBandCount === modelBandCount);
     if (!localReady) message = 'Start Canopy with Canopy.command or Canopy.bat to enable local mapping.';
     else if (model && !model.additional_predictors?.length && !uploadId) message = 'Choose a georeferenced spectral scene.';
     else if (uploadId && sceneInfo && !sceneInfo.georeferenced) message = sceneInfo.georeferencing_note || 'This subdataset needs a CRS and affine transform.';
     else if (model?.additional_predictors?.length) message = 'This model includes field-level predictors; export a spectral-only calibration for raster mapping.';
-    else if (model && sceneInfo && hasWavelengthMetadata && !wavelengthMatchPossible) message = `Calibration range ${Math.min(...modelNm).toFixed(1)}–${Math.max(...modelNm).toFixed(1)} nm exceeds sensor coverage (${sceneRangeNm[0].toFixed(1)}–${sceneRangeNm[1].toFixed(1)} nm). Canopy will not extrapolate.`;
+    else if (model && sceneInfo && hasWavelengthMetadata && !wavelengthMatchPossible && partialRangePossible) message = ui.partialRange.checked
+      ? `Shared-range mode selected: ${modelBandIndexes.length.toLocaleString()} of ${modelBandCount.toLocaleString()} calibration bands cover ${sceneRangeNm[0].toFixed(1)}–${sceneRangeNm[1].toFixed(1)} nm. Out-of-range bands will be omitted; validate this reduced-support prediction.`
+      : `Calibration range ${Math.min(...modelNm).toFixed(1)}–${Math.max(...modelNm).toFixed(1)} nm exceeds sensor coverage (${sceneRangeNm[0].toFixed(1)}–${sceneRangeNm[1].toFixed(1)} nm). Select the shared-range option to continue without extrapolation.`;
+    else if (model && sceneInfo && hasWavelengthMetadata && !wavelengthMatchPossible) message = `Calibration range ${Math.min(...modelNm).toFixed(1)}–${Math.max(...modelNm).toFixed(1)} nm exceeds sensor coverage (${sceneRangeNm[0].toFixed(1)}–${sceneRangeNm[1].toFixed(1)} nm). Re-export a calibration within sensor coverage; Canopy will not extrapolate.`;
     else if (model && sceneInfo && !wavelengthMatchPossible && !bandOrderMatchPossible) message = `Selected subdataset has ${sceneBandCount.toLocaleString()} band${sceneBandCount === 1 ? '' : 's'}; this model requires ${modelBandCount.toLocaleString()}. Choose the full reflectance cube or a calibration with matching spectral bands.`;
     else if (model && sceneInfo) message = wavelengthMatchPossible ? `${sceneBandCount === modelBandCount ? 'Bands align.' : 'Sensor bands will be interpolated to the calibration wavelength grid within the shared range.'} Confirm signal scaling, then map.` : 'Confirm exact band order to enable mapping.';
     ui.readiness.textContent = message;
     const scale = Number(ui.scale.value), offset = Number(ui.offset.value);
     ui.orderConfirm.disabled = !bandOrderMatchPossible || wavelengthMatchPossible;
     if (!bandOrderMatchPossible || wavelengthMatchPossible) ui.orderConfirm.checked = false;
-    ui.run.disabled = !(localReady && model && uploadId && sceneInfo?.georeferenced && !model.additional_predictors?.length && Number.isFinite(scale) && scale !== 0 && Number.isFinite(offset) && (wavelengthMatchPossible || (bandOrderMatchPossible && ui.orderConfirm.checked)));
+    const spectralRangeConfirmed = wavelengthMatchPossible || (partialRangePossible && ui.partialRange.checked);
+    ui.run.disabled = !(localReady && model && uploadId && sceneInfo?.georeferenced && !model.additional_predictors?.length && Number.isFinite(scale) && scale !== 0 && Number.isFinite(offset) && (spectralRangeConfirmed || (bandOrderMatchPossible && ui.orderConfirm.checked)));
   }
   async function checkService() {
     if (location.protocol === 'file:') {
@@ -101,7 +115,7 @@
     ui.sceneMetadata.replaceChildren(); ui.sceneMetadata.hidden = false;
     const rows = [
       ['Raster grid', `${Number(sceneInfo.width).toLocaleString()} × ${Number(sceneInfo.height).toLocaleString()} px`],
-      ['Bands / data type', `${sceneInfo.bands} · ${(sceneInfo.dtype || []).join(', ')}`],
+      ['Bands / data type', `${sceneInfo.bands} · ${[...new Set(sceneInfo.dtype || [])].map(type => { const count = (sceneInfo.dtype || []).filter(value => value === type).length; return count > 1 ? `${type} × ${count}` : type; }).join(', ')}`],
       ['CRS', sceneInfo.crs || 'Not reported'],
       ['Georeferencing source', sceneInfo.georeferencing_source || 'Not detected'],
       ['Affine transform', (sceneInfo.transform || []).map(value => Number(value).toPrecision(7)).join(', ')],
@@ -159,7 +173,7 @@
     }).catch(error => { ui.sceneStatus.textContent = error.message; setReadyMessage(); });
   });
   ui.subdataset.addEventListener('change', inspectSubdataset);
-  [ui.scale, ui.offset, ui.orderConfirm].forEach(element => element.addEventListener('input', setReadyMessage));
+  [ui.scale, ui.offset, ui.orderConfirm, ui.partialRange].filter(Boolean).forEach(element => element.addEventListener('input', setReadyMessage));
   ui.response.addEventListener('change', setReadyMessage);
 
   async function startMapping() {
@@ -168,6 +182,7 @@
       model_name: modelFileName, response_index: Number(ui.response.value),
       output_name: ui.output.value || 'canopy_trait_prediction.tif',
       confirm_band_order: ui.orderConfirm.checked,
+      allow_partial_spectral_range: Boolean(ui.partialRange?.checked),
       value_scale: Number(ui.scale.value), value_offset: Number(ui.offset.value)
     };
     ui.run.disabled = true; ui.progress.hidden = false; ui.complete.hidden = true;
