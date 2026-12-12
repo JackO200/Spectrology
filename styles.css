@@ -534,3 +534,38 @@ html[data-theme="dark"] .mapping-hero-card,html[data-theme="dark"] .mapping-file
 /* Keep map preview's displayed aspect equal to its source scene. */
 .map-canvas-wrap canvas{aspect-ratio:auto}
 @media(max-width:620px){.map-canvas-wrap canvas{aspect-ratio:auto}}
+
+/* The legacy in-page raster mapper is replaced by the native-resolution local mapping page. */
+/* Open geospatial data links on the new-run landing page. */
+.data-access-section{margin:26px 0;padding:22px 24px;background:#e9eee5;border:1px solid #dce5d9;border-radius:8px}.data-access-intro{max-width:900px;margin:13px 0;color:#718077;font-size:14px;line-height:1.7}.data-access-grid{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin-top:16px}.data-access-grid>a{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:17px;background:#fff;border:1px solid #dce5d9;border-radius:7px}.data-access-grid b{font:600 16px var(--display);color:#2d3931}.data-access-grid p{margin:0;color:#6e7b71;font-size:14px;line-height:1.6}.data-access-link{margin-top:4px;color:#3e704e;font-size:13px;font-weight:600}.data-access-grid>a:hover{border-color:#86a58a;transform:translateY(-2px);transition:transform .18s ease,border-color .18s ease}
+html[data-theme="dark"] .data-access-section,html[data-theme="dark"] .batch-queue-card{background:#202c24;border-color:#39483d}html[data-theme="dark"] .data-access-grid>a{background:#1d2721;border-color:#39483d}html[data-theme="dark"] .data-access-grid b{color:#d5e0d6}html[data-theme="dark"] .data-access-grid p,html[data-theme="dark"] .data-access-intro{color:#b0bcb1}html[data-theme="dark"] .data-access-link{color:#a8c9ac}
+
+/* Shared secondary-page reading scale; keep the same comfortable body copy as the home workflow. */
+.practice-intro>p,.practice-guide li span,.practice-note,.dataset-cite,.example-note p{font-size:14px;line-height:1.7}.practice-guide li b{font-size:14px}.practice-badge,.guide-heading,.reading-type,.mini-label{font-size:10px}.dataset-cite{font-size:12px}.processing-hero-card p,.processing-lead,.processing-card p,.processing-card li,.processing-note,.processing-paper-grid p,.processing-paper-grid small,.local-processing-heading p,.local-privacy-note{font-size:14px;line-height:1.65}.processing-card h3,.processing-paper-grid b{font-size:16px}.processing-card pre{font-size:13px}.map-metadata-details dd,.map-metadata-card details,.map-metadata-card pre,.mapping-file-card small,.mapping-options-grid small,.spectrum-metadata-line{font-size:13px;line-height:1.55}.map-interaction-tools [role=status],.map-inspector-actions>p,.data-access-grid p{font-size:14px;line-height:1.65}.field-note p,.sidebar-meta,.nav-item{font-size:14px}.practice-actions .outline-btn,.practice-actions .primary-btn{font-size:13px}
+/* Batch run queue matches the model-design cards and preserves readable status text. */
+.batch-queue-card{margin:15px 0;padding:17px 18px;background:#f7f8f3;border:1px solid #e1e7dd;border-radius:7px}.batch-queue-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:18px}.batch-queue-heading h3{margin:6px 0;font:600 17px var(--display);color:var(--ink)}.batch-queue-heading p{max-width:780px;margin:0;color:#718077;font-size:14px;line-height:1.6}.batch-actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:13px}.batch-actions>span{color:#738075;font-size:13px;line-height:1.5}.batch-run-actions{padding-top:12px;border-top:1px solid #e4e9e1}.batch-run-actions .primary-btn{display:inline-flex;align-items:center;gap:10px}.batch-run-actions .primary-btn span{padding:0}.batch-queue-list{display:grid;gap:7px;padding:0;margin:12px 0;list-style:none}.batch-queue-list>li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:13px;padding:9px 11px;background:#fff;border:1px solid #e4e9e1;border-radius:4px;color:#526257;font-size:13px}.batch-queue-list>li>span{min-width:0;overflow-wrap:anywhere}.batch-queue-list small{color:#819084;font-size:12px}.batch-queue-list .batch-empty{display:block;color:#879187;background:transparent;border-style:dashed}.batch-actions button:disabled{opacity:.5;cursor:not-allowed}
+html[data-theme="dark"] .batch-queue-heading p,html[data-theme="dark"] .batch-actions>span,html[data-theme="dark"] .batch-queue-list small{color:#b0bcb1}html[data-theme="dark"] .batch-queue-list>li{background:#1d2721;border-color:#39483d;color:#d1ddd2}html[data-theme="dark"] .batch-queue-list .batch-empty{background:transparent}
+@media(max-width:760px){.data-access-section{padding:18px}.data-access-grid{grid-template-columns:1fr}.batch-queue-heading{flex-direction:column}.batch-queue-list>li{grid-template-columns:minmax(0,1fr) auto}.batch-queue-list small{grid-column:1}.batch-queue-list button{grid-column:2;grid-row:1/3}.batch-run-actions{align-items:flex-start;flex-direction:column}}
+#sceneExplorer[hidden]{display:none!important}
+
+/* Keep the examples, processing, and mapping pages on the same readable type
+   scale as the home workflow, including their forms and sidebar navigation. */
+body.secondary-page{font-size:14px}
+body.secondary-page .nav-item{font-size:14px}
+body.secondary-page .field-note p,body.secondary-page .sidebar-meta{font-size:13px;line-height:1.6}
+body.secondary-page .hero-sub,body.secondary-page .processing-lead,body.secondary-page .practice-intro>p,
+body.secondary-page .practice-guide li span,body.secondary-page .practice-note,body.secondary-page .example-note p,
+body.secondary-page .processing-card p,body.secondary-page .processing-card li,body.secondary-page .processing-note,
+body.secondary-page .processing-paper-grid p,body.secondary-page .processing-paper-grid small,
+body.secondary-page .local-processing-heading p,body.secondary-page .local-privacy-note,
+body.secondary-page .mapping-setup .processing-lead,body.secondary-page .mapping-warning,
+body.secondary-page .map-interaction-tools [role=status],body.secondary-page .map-inspector-actions>p,
+body.secondary-page .data-access-grid p{font-size:14px;line-height:1.65}
+body.secondary-page .local-form-grid>label,body.secondary-page .local-bounds-fields>label,
+body.secondary-page .mapping-options-grid>label,body.secondary-page .mapping-confirm{font-size:14px;line-height:1.5}
+body.secondary-page .local-form-grid input,body.secondary-page .local-form-grid select,
+body.secondary-page .local-bounds-fields input,body.secondary-page .try-lookup-source input,
+body.secondary-page .try-lookup-controls input,body.secondary-page .try-lookup-controls select{font-size:14px}
+body.secondary-page .map-metadata-details dd,body.secondary-page .map-metadata-card details,
+body.secondary-page .mapping-file-card small,body.secondary-page .mapping-options-grid small,
+body.secondary-page .spectrum-metadata-line{font-size:13px;line-height:1.55}
