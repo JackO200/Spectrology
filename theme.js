@@ -26,6 +26,10 @@
     document.querySelectorAll('a[href*="processing.html"], a[href*="mapping.html"]').forEach(link => {
       link.hidden = !available;
     });
+    const hasLocalService = info?.service === 'canopy-local';
+    document.querySelectorAll('a[href*="trait-prediction.html"]').forEach(link => {
+      link.hidden = !hasLocalService;
+    });
     const badge = document.querySelector('#localEngineStatus');
     if (!badge) return;
     badge.hidden = !available;

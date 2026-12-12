@@ -2,6 +2,7 @@
   const $ = selector => document.querySelector(selector);
   const ui = {
     engine: $('#traitEngineStatus'), service: $('#traitServiceStatus'), readiness: $('#traitReadiness'),
+    browserNotice: $('#traitBrowserNotice'), setup: $('#traitSetup'), tanagerExample: $('#tanagerTraitExample'),
     reference: $('#traitReferenceFile'), unknown: $('#traitUnknownFile'), referenceInfo: $('#traitReferenceInfo'),
     unknownInfo: $('#traitUnknownInfo'), trait: $('#traitReferenceTarget'), preprocessing: $('#traitPreprocess'),
     sampleColumn: $('#traitSampleColumn'), profile: $('#traitWavelengthProfile'), reflectance: $('#traitConfirmReflectance'),
@@ -127,6 +128,7 @@
       const response = await fetch('/api/health', { cache: 'no-store' });
       if (!response.ok) throw new Error('Local service unavailable. Start Canopy.command or Canopy.bat.');
       const health = await response.json();
+      if (health.service !== 'canopy-local') throw new Error('GreenHyperSpectra trait prediction requires Canopy Local.');
       ui.engine.textContent = 'LOCAL ENGINE READY';
       ui.engine.classList.add('is-ready');
       ui.service.textContent = `Canopy Local ${health.version} is ready. The labeled reference (about 174 MB) and your spectra are processed on this computer.`;
@@ -134,7 +136,10 @@
       ui.preprocessing.disabled = false; ui.profile.disabled = false;
     } catch (error) {
       ui.engine.textContent = 'LOCAL ENGINE REQUIRED';
-      ui.service.textContent = 'Run Canopy.command (macOS) or Canopy.bat (Windows), then reload this page.';
+      ui.service.textContent = error.message;
+      ui.browserNotice.hidden = false;
+      ui.setup.hidden = true;
+      ui.tanagerExample.hidden = true;
     }
     ui.reference.addEventListener('change', () => { if (ui.reference.files[0]) selectFile(ui.reference.files[0], 'reference'); });
     ui.unknown.addEventListener('change', () => { if (ui.unknown.files[0]) selectFile(ui.unknown.files[0], 'unknown'); });
