@@ -453,6 +453,7 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
         response_max = np.full(len(response_indices), -math.inf, dtype=np.float64)
         response_sum = np.zeros(len(response_indices), dtype=np.float64)
         response_counts = np.zeros(len(response_indices), dtype=np.int64)
+        response_units = model.get("response_units", {})
         tile_width = min(256, source.width)
         # Bound decoded/interpolated spectral values as well as the output
         # response matrix, independently of full-scene dimensions.
@@ -461,10 +462,14 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
         completed = 0
         with rasterio.open(output_path, "w", **profile) as destination:
             for output_band, response_name in enumerate(response_names, start=1):
-                destination.set_band_description(output_band, f"Predicted {response_name}")
+                response_unit = response_units.get(response_name)
+                destination.set_band_description(
+                    output_band,
+                    f"Predicted {response_name} ({response_unit})" if response_unit else f"Predicted {response_name} (unit not specified)",
+                )
                 destination.update_tags(output_band, CANOPY_RESPONSE=response_name,
                                          CANOPY_RESPONSE_INDEX=str(response_indices[output_band - 1]),
-                                         CANOPY_RESPONSE_UNIT=str(model.get("response_units", {}).get(response_name) or ""))
+                                         CANOPY_RESPONSE_UNIT=str(response_unit or "unit not specified"))
             destination.update_tags(**{
                 "CANOPY_PRODUCT": "PLSR trait predictions",
                 "CANOPY_MODEL_FILE": str(model.get("model_name", "Canopy spatial model")),

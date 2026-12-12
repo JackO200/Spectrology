@@ -17,7 +17,7 @@ import numpy as np
 
 
 TRAITS = {
-    "cab": {"label": "Leaf chlorophyll content (Cab)", "unit": "µg/cm²"},
+    "cab": {"label": "Leaf total chlorophyll a+b content (Cab)", "unit": "µg/cm²"},
     "cm": {"label": "Leaf mass per area (Cm)", "unit": "g/cm²"},
     "cw": {"label": "Equivalent water thickness (Cw)", "unit": "cm"},
     "LAI": {"label": "Leaf area index (LAI)", "unit": "m²/m²"},
@@ -109,10 +109,12 @@ def _database_matrix(path: Path, trait: str, target_axis: list[float]):
     source_name, header, _ = _read_header(path)
     folded = {name.strip().lower(): index for index, name in enumerate(header)}
     trait_key = trait.lower()
-    if trait_key not in folded:
+    if trait_key != "cbc" and trait_key not in folded:
         raise ValueError(f"The labeled GreenHyperSpectra table has no '{trait}' response column.")
     if "dataset" not in folded:
         raise ValueError("The labeled GreenHyperSpectra CSV needs its 'dataset' source-group column.")
+    if trait_key == "cbc" and not {"cm", "cp"}.issubset(folded):
+        raise ValueError("Cbc is derived as Cm − Cp and requires both 'cm' and 'cp' columns.")
     reference_axis = [(index, _axis_value(name)) for index, name in enumerate(header)]
     reference = sorted((value, index) for index, value in reference_axis if value is not None)
     ref_wavelengths = np.asarray([value for value, _ in reference], dtype=np.float64)
@@ -127,7 +129,9 @@ def _database_matrix(path: Path, trait: str, target_axis: list[float]):
     span = ref_wavelengths[hi] - ref_wavelengths[lo]
     weights = np.divide(np.asarray(target_axis) - ref_wavelengths[lo], span,
                         out=np.zeros(len(target_axis)), where=span != 0)
-    trait_index, group_index = folded[trait_key], folded["dataset"]
+    trait_index = folded.get(trait_key)
+    cm_index, cp_index = folded.get("cm"), folded.get("cp")
+    group_index = folded["dataset"]
     rows, targets, groups = [], [], []
     with path.open("r", encoding="utf-8-sig", newline="") as stream:
         sample = stream.read(8192)
@@ -139,10 +143,13 @@ def _database_matrix(path: Path, trait: str, target_axis: list[float]):
         reader = csv.reader(stream, dialect)
         next(reader, None)
         for row in reader:
-            if max(ref_indexes[-1], trait_index, group_index) >= len(row):
+            needed_columns = [ref_indexes[-1], group_index]
+            needed_columns.extend([cm_index, cp_index] if trait_key == "cbc" else [trait_index])
+            if max(needed_columns) >= len(row):
                 continue
             try:
-                y = float(row[trait_index])
+                # GreenHyperSpectra defines Cbc as total dry matter Cm minus protein Cp.
+                y = float(row[cm_index]) - float(row[cp_index]) if trait_key == "cbc" else float(row[trait_index])
                 if not math.isfinite(y):
                     continue
                 # Interpolate each database spectrum onto the unknown sensor's

@@ -46,6 +46,7 @@
     return { response, value };
   }
   function setReadyMessage() {
+    ui.responseOptions.querySelectorAll('input[type="checkbox"]').forEach(input => input.closest('label')?.classList.toggle('is-selected', input.checked));
     let message = 'Load a mapping model and a georeferenced spectral scene.';
     const selectedResponses = selectedResponseIndices();
     const modelBandCount = model?.spectral?.columns?.length || 0;
@@ -158,7 +159,11 @@
       parsed.response_names.forEach((name, index) => {
         const label = document.createElement('label'), checkbox = document.createElement('input'), text = document.createElement('span');
         checkbox.type = 'checkbox'; checkbox.value = String(index); checkbox.checked = index === 0;
-        text.textContent = name; label.append(checkbox, text); ui.responseOptions.append(label);
+        const traitLabels = { cab: 'Leaf total chlorophyll (Cab)', cm: 'Leaf mass per area (Cm)', cw: 'Equivalent water thickness (Cw)', lai: 'Leaf area index (LAI)', cp: 'Leaf protein (Cp)', cbc: 'Carbon-based constituents (Cbc)', car: 'Carotenoids (Car)', anth: 'Anthocyanins (Anth)' };
+        const labelText = traitLabels[String(name).toLowerCase()] || name;
+        const unit = parsed.response_units?.[name];
+        text.textContent = unit ? `${labelText} · ${unit}` : labelText;
+        label.append(checkbox, text); ui.responseOptions.append(label);
       });
       ui.selectAllTraits.disabled = false; ui.clearTraits.disabled = false;
       ui.modelStatus.textContent = `${parsed.response_names.length} response(s) · ${parsed.spectral.columns.length} spectral bands · ${parsed.selected_components} components · ${parsed.preprocessing} preprocessing · ${file.name}`;
@@ -259,8 +264,9 @@
     ui.showScene.classList.toggle('is-active', mode === 'scene');
     ui.showScene.setAttribute('aria-pressed', String(mode === 'scene'));
     if (mode === 'prediction' && previewData) {
-      ui.min.textContent = previewData.low.toPrecision(5); ui.max.textContent = previewData.high.toPrecision(5);
       const trait = currentTraitSummary();
+      const unit = trait.response_unit ? ` ${trait.response_unit}` : '';
+      ui.min.textContent = `${previewData.low.toPrecision(5)}${unit}`; ui.max.textContent = `${previewData.high.toPrecision(5)}${unit}`;
       ui.legendScale.hidden = false; ui.valid.textContent = `${trait.valid_pixels.toLocaleString()} valid predictions`;
       ui.pixelStatus.textContent = `Prediction view: ${trait.response}. Click a pixel or draw a polygon ROI to inspect its source spectrum.`;
       ui.mapCanvas.setAttribute('aria-label', `Predicted ${trait.response} map overview. Click a pixel to inspect its spectrum; draw an ROI to summarize an area.`);
@@ -287,7 +293,7 @@
     const details = [
       ['Source scene', mapInfo.source_filename], ['Trait layer', `${trait.response}${trait.response_unit ? ` (${trait.response_unit})` : ''}`],
       ['GeoTIFF band', trait.band || 1], ['Native grid', `${summary.width.toLocaleString()} × ${summary.height.toLocaleString()} pixels`], ['Valid predictions', trait.valid_pixels.toLocaleString()],
-      ['Prediction min / mean / max', `${trait.prediction_min.toPrecision(6)} / ${trait.prediction_mean.toPrecision(6)} / ${trait.prediction_max.toPrecision(6)}`],
+      ['Prediction min / mean / max', `${trait.prediction_min.toPrecision(6)} / ${trait.prediction_mean.toPrecision(6)} / ${trait.prediction_max.toPrecision(6)}${trait.response_unit ? ` ${trait.response_unit}` : ''}`],
       ['CRS', summary.crs], ['Bounds', summary.bounds.map(n => Number(n).toPrecision(7)).join(', ')],
       ['Signal scaling', `source × ${summary.value_scale} + ${summary.value_offset}`],
       ['PLSR details', `${mapInfo.model.selected_components} components · ${mapInfo.model.preprocessing} · ${mapInfo.model.training?.samples ?? 'unknown'} calibration samples`]
@@ -322,7 +328,8 @@
       }
       if (requestIndex !== currentMapResponseIndex) return;
       previewData = { image, width, height, sourceWidth, sourceHeight, low, high };
-      ui.min.textContent = low.toPrecision(5); ui.max.textContent = high.toPrecision(5); ui.valid.textContent = `${trait.valid_pixels.toLocaleString()} valid predictions`;
+      const unit = trait.response_unit ? ` ${trait.response_unit}` : '';
+      ui.min.textContent = `${low.toPrecision(5)}${unit}`; ui.max.textContent = `${high.toPrecision(5)}${unit}`; ui.valid.textContent = `${trait.valid_pixels.toLocaleString()} valid predictions`;
       ui.legendScale.hidden = false; drawPreview();
       ui.pixelStatus.textContent = `Showing ${trait.response}. Click a pixel to inspect its source spectrum and prediction.`;
     } catch (error) { if (requestIndex === currentMapResponseIndex) ui.pixelStatus.textContent = `Could not load ${trait.response} preview: ${error.message}`; }
@@ -381,14 +388,16 @@
     const gridColor = dark ? '#435449' : '#dfe6df', tickColor = dark ? '#c0cec2' : '#718076';
     const axisColor = dark ? '#d7e2d8' : '#526457', lineColor = dark ? '#a6d0a9' : '#476e53';
     const xMin = Math.min(...xvalues), xMax = Math.max(...xvalues), min = Math.min(...values.map((v, i) => v - (standardDeviation?.[i] || 0)), ...values), max = Math.max(...values.map((v, i) => v + (standardDeviation?.[i] || 0)), ...values);
-    const pad = { l: 58 * dpr, r: 16 * dpr, t: 18 * dpr, b: 38 * dpr }, x = value => pad.l + (value - xMin) / (xMax - xMin || 1) * (w - pad.l - pad.r), y = value => h - pad.b - (value - min) / (max - min || 1) * (h - pad.t - pad.b);
+    const pad = { l: 76 * dpr, r: 18 * dpr, t: 18 * dpr, b: 56 * dpr }, x = value => pad.l + (value - xMin) / (xMax - xMin || 1) * (w - pad.l - pad.r), y = value => h - pad.b - (value - min) / (max - min || 1) * (h - pad.t - pad.b);
     ctx.clearRect(0, 0, w, h); ctx.font = `${12 * dpr}px sans-serif`; ctx.lineWidth = dpr; ctx.strokeStyle = gridColor; ctx.fillStyle = tickColor; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
     for (let tick = 0; tick <= 4; tick++) { const value = min + (max - min) * tick / 4, yy = y(value); ctx.beginPath(); ctx.moveTo(pad.l, yy); ctx.lineTo(w - pad.r, yy); ctx.stroke(); ctx.fillText(Number(value.toPrecision(4)).toString(), pad.l - 8 * dpr, yy); }
     ctx.strokeStyle = lineColor; ctx.lineWidth = 2 * dpr; ctx.beginPath(); values.forEach((value, index) => { const px = x(xvalues[index]), py = y(value); index ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }); ctx.stroke();
     if (standardDeviation) { ctx.fillStyle = dark ? 'rgba(139, 190, 145, .24)' : 'rgba(113, 158, 119, .18)'; ctx.beginPath(); values.forEach((value, index) => { const py = y(value + standardDeviation[index]); index ? ctx.lineTo(x(xvalues[index]), py) : ctx.moveTo(x(xvalues[index]), py); }); for (let index = values.length - 1; index >= 0; index--) ctx.lineTo(x(xvalues[index]), y(values[index] - standardDeviation[index])); ctx.closePath(); ctx.fill(); ctx.strokeStyle = lineColor; ctx.lineWidth = 2 * dpr; ctx.beginPath(); values.forEach((value, index) => { const px = x(xvalues[index]), py = y(value); index ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }); ctx.stroke(); }
     ctx.fillStyle = tickColor; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-    for (let tick = 0; tick <= 4; tick++) { const value = xMin + (xMax - xMin) * tick / 4; ctx.fillText(Number(value.toPrecision(5)).toString(), x(value), h - 9 * dpr); }
-    ctx.fillStyle = axisColor; ctx.fillText(data.wavelength_unit === 'nm' ? 'Wavelength (nm)' : data.wavelength_unit === 'cm1' ? 'Wavenumber (cm⁻¹)' : data.wavelength_unit === 'um' ? 'Wavelength (µm)' : 'Band coordinate', (pad.l + w - pad.r) / 2, h - 1 * dpr);
+    for (let tick = 0; tick <= 4; tick++) { const value = xMin + (xMax - xMin) * tick / 4; ctx.fillText(Number(value.toPrecision(5)).toString(), x(value), h - 28 * dpr); }
+    ctx.fillStyle = axisColor; ctx.fillText(data.wavelength_unit === 'nm' ? 'Wavelength (nm)' : data.wavelength_unit === 'cm1' ? 'Wavenumber (cm⁻¹)' : data.wavelength_unit === 'um' ? 'Wavelength (µm)' : 'Band coordinate', (pad.l + w - pad.r) / 2, h - 7 * dpr);
+    const inputSignal = mapInfo?.model?.input_signal || {}, signalLabel = `${inputSignal.measure || 'Spectral signal'} (${inputSignal.unit || 'unit not specified'})`;
+    ctx.save(); ctx.translate(14 * dpr, (pad.t + h - pad.b) / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(signalLabel, 0, 0); ctx.restore();
   }
   function pixelAtEvent(event) {
     const rect = ui.mapCanvas.getBoundingClientRect(), x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)), y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));

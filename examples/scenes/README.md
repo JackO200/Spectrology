@@ -41,9 +41,14 @@ Open Data program when reusing the scene; the Open Data catalog documents
 CC BY 4.0 terms. See the [Tanager catalog](https://www.planet.com/data/stac/browser/tanager-core-imagery/catalog.json)
 and [Planet product documentation](https://docs.planet.com/data/imagery/tanager/).
 
-The guided trait example uses GreenHyperSpectra's labeled spectra as a
-reference, selects leaf chlorophyll (Cab), fits a new local PLSR model, and
-exports it for mapping. This does not make the Indonesia scene field-validated.
+To run the guided trait example, start Canopy Local and open Trait prediction.
+Load GreenHyperSpectra's labeled CSV, select Cab and Vector normalization,
+choose the Tanager-1 wavelength profile, confirm reflectance, leave the
+point-spectra file empty, fit the model, and download its mapping JSON. Then
+open Full-resolution mapping, upload that JSON and the georeferenced HDF5,
+select the orthorectified surface-reflectance cube and Cab response, check the
+source scale and band alignment, and run the map. This does not make the
+Indonesia scene field-validated.
 The Tanager band profile omits scene bands flagged as poor and excludes strong
 atmospheric absorption intervals. The local mapper recognizes nodata, but does
 not automatically apply the scene's cloud/cirrus masks or create a land/water

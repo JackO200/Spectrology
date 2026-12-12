@@ -2,7 +2,7 @@
   const $ = selector => document.querySelector(selector);
   const ui = {
     engine: $('#traitEngineStatus'), service: $('#traitServiceStatus'), readiness: $('#traitReadiness'),
-    browserNotice: $('#traitBrowserNotice'), setup: $('#traitSetup'), tanagerExample: $('#tanagerTraitExample'),
+    browserNotice: $('#traitBrowserNotice'), setup: $('#traitSetup'),
     reference: $('#traitReferenceFile'), unknown: $('#traitUnknownFile'), referenceInfo: $('#traitReferenceInfo'),
     unknownInfo: $('#traitUnknownInfo'), trait: $('#traitReferenceTarget'), preprocessing: $('#traitPreprocess'),
     sampleColumn: $('#traitSampleColumn'), profile: $('#traitWavelengthProfile'), reflectance: $('#traitConfirmReflectance'),
@@ -25,10 +25,11 @@
     const tanagerProfile = ui.profile.value === 'tanager1';
     const ready = Boolean(referenceUpload && (unknownUpload || tanagerProfile) && ui.reflectance.checked);
     ui.run.disabled = !ready;
+    ui.run.firstChild.textContent = unknownUpload ? 'Fit reference and predict ' : tanagerProfile ? 'Fit reference and prepare mapping model ' : 'Fit reference and predict ';
     ui.readiness.textContent = !referenceUpload ? 'Select the labeled GreenHyperSpectra CSV.'
-      : !unknownUpload && !tanagerProfile ? 'Select the spectra table to predict, or choose the Tanager-1 profile to prepare a mapping model.'
+      : !unknownUpload && !tanagerProfile ? 'Upload point spectra for sample predictions, or choose Tanager-1 scene mapping to prepare a scene model.'
         : !ui.reflectance.checked ? 'Confirm that uploaded values are reflectance with wavelength headers in nm.'
-          : unknownUpload ? 'Ready to fit one trait and predict the uploaded spectra.' : 'Ready to fit one trait and prepare a Tanager-1 mapping model.';
+          : unknownUpload ? 'Ready to fit one trait and predict the uploaded point spectra.' : 'Ready to fit one trait and prepare a Tanager-1 mapping model. Upload the scene on Full-resolution mapping.';
   }
   function upload(file, statusElement) {
     return new Promise((resolve, reject) => {
@@ -107,10 +108,10 @@
       if (!response.ok) throw new Error(result.error || `Prediction failed (${response.status}).`);
       lastResult = result;
       ui.progressBar.style.width = '100%';
-      ui.resultTitle.textContent = `${result.trait_label.toUpperCase()} · PREDICTIONS READY`;
+      ui.resultTitle.textContent = result.unknown_spectra ? `${result.trait_label.toUpperCase()} · PREDICTIONS READY` : `${result.trait_label.toUpperCase()} · MAPPING MODEL READY`;
       ui.resultSummary.textContent = result.unknown_spectra
         ? `${result.unknown_spectra.toLocaleString()} spectra predicted from ${result.unknown_filename}. ${result.dropped_unknown_rows.toLocaleString()} incomplete rows were omitted. The fitted reference model used ${result.metrics.training_rows.toLocaleString()} rows from ${result.metrics.group_count} source datasets and ${result.metrics.components} PLSR components. ${result.note}`
-        : `Mapping model prepared for the ${result.wavelengths} retained Tanager-1 bands (${result.wavelength_min.toFixed(0)}–${result.wavelength_max.toFixed(0)} nm). The model used ${result.metrics.training_rows.toLocaleString()} labeled rows from ${result.metrics.group_count} source datasets and ${result.metrics.components} PLSR components. Choose the attached orthorectified HDF5 scene in Full-resolution mapping. ${result.note}`;
+        : `Mapping model prepared for ${result.wavelengths} retained Tanager-1 bands (${result.wavelength_min.toFixed(0)}–${result.wavelength_max.toFixed(0)} nm). The model used ${result.metrics.training_rows.toLocaleString()} labeled rows from ${result.metrics.group_count} source datasets and ${result.metrics.components} PLSR components. Download this model, then upload the JSON and your georeferenced scene on Full-resolution mapping. ${result.note}`;
       ui.downloadCsv.disabled = !result.unknown_spectra;
       renderMetrics(result);
       ui.results.hidden = false;
@@ -139,7 +140,6 @@
       ui.service.textContent = error.message;
       ui.browserNotice.hidden = false;
       ui.setup.hidden = true;
-      ui.tanagerExample.hidden = true;
     }
     ui.reference.addEventListener('change', () => { if (ui.reference.files[0]) selectFile(ui.reference.files[0], 'reference'); });
     ui.unknown.addEventListener('change', () => { if (ui.unknown.files[0]) selectFile(ui.unknown.files[0], 'unknown'); });
