@@ -334,15 +334,32 @@ class CanopyHandler(SimpleHTTPRequestHandler):
                     raise ValueError(metadata["georeferencing_note"])
                 scene_waves = metadata.get("wavelengths")
                 ref_waves = model["wavelengths"]
+                refs = np.asarray(model["spectra"], dtype=np.float64)
                 if scene_waves and len(scene_waves) == source.count:
-                    if len(scene_waves) != len(ref_waves) or not np.allclose(scene_waves, ref_waves, rtol=0.002, atol=0.01):
-                        raise ValueError("Reference and scene wavelengths must match exactly in count and order for ACE classification.")
-                    indexes = list(range(1, source.count + 1))
+                    scene_axis = np.asarray(scene_waves, dtype=np.float64)
+                    ref_axis = np.asarray(ref_waves, dtype=np.float64)
+                    ref_headers = [str(value).lower() for value in request.get("wavelength_headers", [])]
+                    ref_unit = "um" if any(("um" in value or "µm" in value or "micron" in value) for value in ref_headers) else "nm"
+                    scene_unit = metadata.get("wavelength_unit") or "nm"
+                    scene_nm = np.asarray(mapper._to_nm(scene_axis.tolist(), scene_unit), dtype=float)
+                    ref_nm = np.asarray(mapper._to_nm(ref_axis.tolist(), ref_unit), dtype=float)
+                    if request.get("allow_partial_range", True):
+                        lo, hi = max(float(scene_nm.min()), float(ref_nm.min())), min(float(scene_nm.max()), float(ref_nm.max()))
+                        if not lo < hi: raise ValueError("Reference and scene wavelength ranges do not overlap.")
+                        keep = np.flatnonzero((scene_nm >= lo) & (scene_nm <= hi))
+                        if len(keep) < 2: raise ValueError("The shared wavelength range contains fewer than two scene bands.")
+                        indexes = (keep + 1).tolist()
+                        refs = np.vstack([np.interp(scene_nm[keep], ref_nm[np.argsort(ref_nm)], row[np.argsort(ref_nm)]) for row in refs])
+                        scene_waves = scene_nm[keep].tolist()
+                    else:
+                        if len(scene_nm) != len(ref_nm) or not np.allclose(scene_nm, ref_nm, rtol=0.002, atol=0.1):
+                            raise ValueError("Wavelength grids differ. Enable shared-range matching or use exact matching references.")
+                        indexes = list(range(1, source.count + 1))
                 elif source.count == len(ref_waves) and request.get("confirm_band_order"):
                     indexes = list(range(1, source.count + 1))
                 else:
                     raise ValueError("Scene wavelength metadata are unavailable or incompatible. Confirm exact band count and order to continue.")
-                refs = np.asarray(model["spectra"], dtype=np.float64)
+                if not np.isfinite(refs).all(): raise ValueError("Reference spectra contain missing or non-finite values.")
                 if not np.isfinite(refs).all(): raise ValueError("Reference spectra contain missing or non-finite values.")
                 classes = model["classes"]
                 # Pairwise ACE target signatures use the difference between class means;
