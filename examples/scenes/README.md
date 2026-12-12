@@ -33,8 +33,10 @@ cloud, cirrus, and nodata masks. The HYP grid covers about 24.3 × 25.5 km at
 
 Canopy's local mapper recognizes the full `surface_reflectance` array and its
 HDF-EOS georeferencing. `examples/tanager/tanager1-band-centers.json` records
-only the source scene's wavelength centers and quality flags; the 1.1 GB cube
-is not copied into this repository. Attribute Planet Labs PBC and the Tanager
+only the supplied Indonesia scene's wavelength centers and quality flags; the
+1.1 GB cube is not copied into the compact sample ZIP. The all-workflow
+download also starts a download of a public 922 MB orthorectified Tanager
+scene, which can exercise the same mapper with its own metadata. Attribute Planet Labs PBC and the Tanager
 Open Data program when reusing the scene; the Open Data catalog documents
 CC BY 4.0 terms. See the [Tanager catalog](https://www.planet.com/data/stac/browser/tanager-core-imagery/catalog.json)
 and [Planet product documentation](https://docs.planet.com/data/imagery/tanager/).

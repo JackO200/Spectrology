@@ -34,14 +34,16 @@ What still needs to be supplied or downloaded
 ---------------------------------------------
 
 * GreenHyperSpectra trait prediction: download only labeled_all/all.csv
-  (about 174 MB) from:
+  (about 183 MB) from:
   https://huggingface.co/datasets/Avatarr05/GreenHyperSpectra/resolve/main/labeled_all/all.csv?download=true
   The full repository is much larger and is not required. Review the dataset
   card and CC BY-NC 4.0 terms before use.
-* Tanager trait mapping: select the orthorectified Tanager-1 HDF5 scene on your
-  device (the supplied Indonesia scene is about 1.1 GB). This archive includes
-  only its small wavelength catalog. See the Planet catalog and attribution
-  notes: https://www.planet.com/data/stac/browser/tanager-core-imagery/catalog.json
+* Tanager trait mapping: select an orthorectified Tanager-1 HDF5 scene. The
+  supplied Indonesia scene is about 1.1 GB; the all-workflow download also
+  starts a 922 MB public Tanager scene as an alternative. This compact archive
+  includes only the supplied scene's small wavelength catalog. See the Planet
+  catalog and attribution notes:
+  https://www.planet.com/data/stac/browser/tanager-core-imagery/catalog.json
 * Norway full trait analysis: download the relevant spectra and trait tables
   from OSF as described in examples/pftc6-norway/README.md. The bundled Norway
   demo uses a compact subset and does not need those full tables.
