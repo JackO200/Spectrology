@@ -729,6 +729,11 @@ html[data-theme="dark"] .map-view-toggle button.is-active{background:#456f50;bor
 /* Batch trait picker: selected PLSR responses become bands in one GeoTIFF. */
 .mapping-trait-picker{grid-column:span 2;min-width:0;margin:0;padding:10px 12px 12px;border:1px solid #dce4db;border-radius:4px;background:#fbfcf9;color:#526457}
 .mapping-options-grid .mapping-trait-picker{grid-column:1/-1}
+.workflow-link{gap:8px!important}
+.workflow-nav-number{display:inline-grid;flex:0 0 23px;width:23px;height:23px;place-items:center;border:1px solid #cad8ca;border-radius:50%;color:#3f704c;font:500 10px var(--mono)}
+.workflow-link.active .workflow-nav-number{background:#e3ece2;border-color:#668b69}
+html[data-theme="dark"] .workflow-nav-number{border-color:#627767;color:#b6d4b5}
+html[data-theme="dark"] .workflow-link.active .workflow-nav-number{background:#304638;border-color:#8fb394;color:#edf5ee}
 .mapping-trait-picker legend{padding:0 5px;font-size:14px;font-weight:650;color:#526457}
 .mapping-trait-actions{display:flex;gap:7px;margin:0 0 8px}
 .mapping-trait-actions button{padding:5px 9px;border:1px solid #d3ded2;border-radius:4px;background:#fff;color:#42694b;font:600 13px var(--sans);cursor:pointer}
