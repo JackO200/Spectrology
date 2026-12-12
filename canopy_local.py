@@ -14,6 +14,7 @@ intentionally prevent web pages from launching arbitrary local programs.
 from __future__ import annotations
 
 import argparse
+import csv
 import importlib.util
 import json
 import re
@@ -85,6 +86,63 @@ def json_bytes(value) -> bytes:
     """Serialize metadata while making GDAL/numpy scalar values JSON-safe."""
     return json.dumps(value, default=lambda item: item.item() if hasattr(item, "item") else str(item),
                       allow_nan=False).encode("utf-8")
+
+
+def load_ace_reference(path: Path, class_column: str) -> dict:
+    """Read a labeled reference table from disk without putting its rows in an API JSON body."""
+    with path.open("r", encoding="utf-8-sig", newline="") as source:
+        first_line = source.readline()
+        if not first_line:
+            raise ValueError("The reference table is empty.")
+        delimiter = "\t" if "\t" in first_line else ","
+        source.seek(0)
+        reader = csv.reader(source, delimiter=delimiter)
+        headers = [value.strip() for value in next(reader, [])]
+        if len(headers) < 3 or len(set(headers)) != len(headers):
+            raise ValueError("Reference table needs unique class and spectral column headers.")
+        try:
+            label_index = headers.index(class_column)
+        except ValueError as exc:
+            raise ValueError("The selected class column is not in the uploaded reference table.") from exc
+        band_columns = []
+        for index, header in enumerate(headers):
+            if index == label_index:
+                continue
+            match = re.search(r"(?:(?:wave(?:length)?|wl|x)[_\s:-]*)?([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*(nm|nanometers?|um|µm|micrometers?)?", header, re.IGNORECASE)
+            if match:
+                band_columns.append((index, header, float(match.group(1))))
+        if len(band_columns) < 2:
+            raise ValueError("No numeric wavelength or band columns were found in the reference table.")
+        labels, spectra = [], []
+        valid_bands = [True] * len(band_columns)
+        for row_number, row in enumerate(reader, start=2):
+            if not row or all(not value.strip() for value in row):
+                continue
+            if len(row) != len(headers):
+                raise ValueError(f"Reference row {row_number} has an inconsistent number of columns.")
+            label = row[label_index].strip()
+            if not label:
+                continue
+            values = []
+            for band_index, (column_index, _, _) in enumerate(band_columns):
+                try:
+                    value = float(row[column_index])
+                    if value != value or abs(value) == float("inf"):
+                        raise ValueError
+                except ValueError:
+                    valid_bands[band_index] = False
+                    value = 0.0
+                values.append(value)
+            labels.append(label)
+            spectra.append(values)
+    keep_bands = [index for index, valid in enumerate(valid_bands) if valid]
+    band_columns = [band_columns[index] for index in keep_bands]
+    spectra = [[row[index] for index in keep_bands] for row in spectra]
+    if len(band_columns) < 2:
+        raise ValueError("Fewer than two complete numeric wavelength columns remain in the reference table.")
+    return {"labels": labels, "spectra": spectra,
+            "wavelengths": [value for _, _, value in band_columns],
+            "wavelength_headers": [header for _, header, _ in band_columns]}
 
 
 class CanopyHandler(SimpleHTTPRequestHandler):
@@ -365,23 +423,28 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             upload = ACTIVE_UPLOADS.get(str(request.get("upload_id", "")))
             if not upload:
                 raise ValueError("The selected scene upload expired. Select it again.")
+            reference = TRAIT_FILES.get(str(request.get("reference_upload_id", "")))
+            if not reference:
+                raise ValueError("The reference table upload expired. Select the CSV file again.")
             index = int(request.get("subdataset", 0))
             if index < 0 or index > len(upload["subdatasets"]):
                 raise ValueError("The selected raster subdataset is not available.")
-            labels = request.get("labels")
-            spectra = request.get("spectra")
-            wavelengths = request.get("wavelengths")
-            if not isinstance(labels, list) or not isinstance(spectra, list) or len(labels) != len(spectra) or len(labels) < 2:
+            reference_data = load_ace_reference(reference["path"], str(request.get("class_column", "")))
+            labels = reference_data["labels"]
+            spectra = reference_data["spectra"]
+            wavelengths = reference_data["wavelengths"]
+            if len(labels) != len(spectra) or len(labels) < 2:
                 raise ValueError("Provide at least two labeled reference spectra.")
             classes = sorted(set(str(value) for value in labels))
             if len(classes) < 2 or len(classes) > 32:
                 raise ValueError("ACE classification needs 2–32 reference classes.")
-            if not isinstance(wavelengths, list) or len(wavelengths) < 2:
+            if len(wavelengths) < 2:
                 raise ValueError("Reference spectra need at least two wavelength/band columns.")
-            if any(not isinstance(row, list) or len(row) != len(wavelengths) for row in spectra):
+            if any(len(row) != len(wavelengths) for row in spectra):
                 raise ValueError("Every reference spectrum must have values for all spectral columns.")
             model = {"labels": [str(value) for value in labels], "spectra": spectra,
                      "wavelengths": wavelengths, "classes": classes}
+            request["wavelength_headers"] = reference_data["wavelength_headers"]
             job_id = str(uuid.uuid4())
             output_path = WORK_DIR / f"classification-{job_id}.tif"
             with STATE_LOCK:
