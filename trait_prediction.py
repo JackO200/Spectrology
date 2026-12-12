@@ -105,33 +105,41 @@ def _read_unknown(path: Path, selected_axis: list[float], sample_column: str | N
     return ids, np.asarray(rows, dtype=np.float64), dropped
 
 
-def _database_matrix(path: Path, trait: str, target_axis: list[float]):
+def _database_matrix(path: Path, traits: list[str], target_axis: list[float]):
+    """Return complete spectra and responses for all selected traits on one shared axis."""
     source_name, header, _ = _read_header(path)
     folded = {name.strip().lower(): index for index, name in enumerate(header)}
-    trait_key = trait.lower()
-    if trait_key != "cbc" and trait_key not in folded:
-        raise ValueError(f"The labeled GreenHyperSpectra table has no '{trait}' response column.")
     if "dataset" not in folded:
         raise ValueError("The labeled GreenHyperSpectra CSV needs its 'dataset' source-group column.")
-    if trait_key == "cbc" and not {"cm", "cp"}.issubset(folded):
-        raise ValueError("Cbc is derived as Cm − Cp and requires both 'cm' and 'cp' columns.")
-    reference_axis = [(index, _axis_value(name)) for index, name in enumerate(header)]
-    reference = sorted((value, index) for index, value in reference_axis if value is not None)
-    ref_wavelengths = np.asarray([value for value, _ in reference], dtype=np.float64)
-    ref_indexes = [index for _, index in reference]
-    target_indexes = np.searchsorted(ref_wavelengths, target_axis)
+    trait_indexes: dict[str, tuple[int, ...]] = {}
+    for trait in traits:
+        key = trait.lower()
+        if key == "cbc":
+            if not {"cm", "cp"}.issubset(folded):
+                raise ValueError("Cbc is derived as Cm − Cp and requires both 'cm' and 'cp' columns.")
+            trait_indexes[trait] = (folded["cm"], folded["cp"])
+        elif key in folded:
+            trait_indexes[trait] = (folded[key],)
+        else:
+            raise ValueError(f"The labeled GreenHyperSpectra table has no '{trait}' response column.")
+
+    reference_axis = sorted((value, index) for index, name in enumerate(header)
+                            if (value := _axis_value(name)) is not None)
+    ref_wavelengths = np.asarray([value for value, _ in reference_axis], dtype=np.float64)
+    ref_indexes = [index for _, index in reference_axis]
+    target_values = np.asarray(target_axis, dtype=np.float64)
+    target_indexes = np.searchsorted(ref_wavelengths, target_values)
     if np.any(target_indexes >= len(ref_wavelengths)):
         raise ValueError("Unknown data contain wavelengths outside the reference database range.")
     hi = target_indexes
     lo = np.maximum(hi - 1, 0)
-    exact = np.isclose(ref_wavelengths[hi], target_axis, atol=1e-9)
+    exact = np.isclose(ref_wavelengths[hi], target_values, atol=1e-9)
     lo[exact] = hi[exact]
     span = ref_wavelengths[hi] - ref_wavelengths[lo]
-    weights = np.divide(np.asarray(target_axis) - ref_wavelengths[lo], span,
+    weights = np.divide(target_values - ref_wavelengths[lo], span,
                         out=np.zeros(len(target_axis)), where=span != 0)
-    trait_index = folded.get(trait_key)
-    cm_index, cp_index = folded.get("cm"), folded.get("cp")
     group_index = folded["dataset"]
+    needed_target_columns = sorted({index for indexes in trait_indexes.values() for index in indexes})
     rows, targets, groups = [], [], []
     with path.open("r", encoding="utf-8-sig", newline="") as stream:
         sample = stream.read(8192)
@@ -143,17 +151,17 @@ def _database_matrix(path: Path, trait: str, target_axis: list[float]):
         reader = csv.reader(stream, dialect)
         next(reader, None)
         for row in reader:
-            needed_columns = [ref_indexes[-1], group_index]
-            needed_columns.extend([cm_index, cp_index] if trait_key == "cbc" else [trait_index])
+            needed_columns = [ref_indexes[-1], group_index, *needed_target_columns]
             if max(needed_columns) >= len(row):
                 continue
             try:
-                # GreenHyperSpectra defines Cbc as total dry matter Cm minus protein Cp.
-                y = float(row[cm_index]) - float(row[cp_index]) if trait_key == "cbc" else float(row[trait_index])
-                if not math.isfinite(y):
-                    continue
-                # Interpolate each database spectrum onto the unknown sensor's
-                # wavelength centers; no unsupported wavelength extrapolation.
+                response_values = []
+                for trait in traits:
+                    indexes = trait_indexes[trait]
+                    value = float(row[indexes[0]]) - float(row[indexes[1]]) if len(indexes) == 2 else float(row[indexes[0]])
+                    if not math.isfinite(value):
+                        raise ValueError
+                    response_values.append(value)
                 spectral = np.asarray([float(row[index]) for index in ref_indexes], dtype=np.float64)
                 if not np.isfinite(spectral).all():
                     continue
@@ -163,12 +171,13 @@ def _database_matrix(path: Path, trait: str, target_axis: list[float]):
             except (ValueError, IndexError, TypeError):
                 continue
             rows.append(x)
-            targets.append(y)
+            targets.append(response_values)
             groups.append(row[group_index].strip() or "unknown")
     if len(rows) < 30:
-        raise ValueError(f"Only {len(rows)} complete labeled rows remain for {trait}. At least 30 are needed.")
+        raise ValueError(f"Only {len(rows)} complete rows remain for the selected traits. At least 30 are needed.")
+    if len(np.unique(groups)) < 2:
+        raise ValueError("The complete rows for the selected traits need at least two distinct dataset source groups for validation.")
     return np.asarray(rows), np.asarray(targets), np.asarray(groups, dtype=object), source_name
-
 
 def _preprocess(x: np.ndarray, mode: str) -> np.ndarray:
     if mode == "vector":
@@ -218,6 +227,45 @@ def _fit_pls(x: np.ndarray, y: np.ndarray, max_components: int):
     return x_mean, y_mean, coeffs
 
 
+def _fit_pls_multi(x: np.ndarray, y: np.ndarray, max_components: int):
+    """Fit a shared-latent PLS2 model after standardizing each response for fitting."""
+    x_mean = x.mean(axis=0)
+    y_mean = y.mean(axis=0)
+    # Use a finite scale for constant responses; the fit can still return their mean.
+    y_scale = y.std(axis=0, ddof=1)
+    y_scale[y_scale < 1e-12] = 1.0
+    rx = x - x_mean
+    ry = (y - y_mean) / y_scale
+    weights, x_loadings, y_loadings = [], [], []
+    limit = max(1, min(max_components, len(x) - 1, x.shape[1]))
+    for _ in range(limit):
+        cross_covariance = rx.T @ ry
+        try:
+            left, singular_values, _ = np.linalg.svd(cross_covariance, full_matrices=False)
+        except np.linalg.LinAlgError:
+            break
+        if not len(singular_values) or singular_values[0] < 1e-12:
+            break
+        weight = left[:, 0]
+        score = rx @ weight
+        score_ss = float(score @ score)
+        if score_ss < 1e-12:
+            break
+        x_loading = rx.T @ score / score_ss
+        y_loading = ry.T @ score / score_ss
+        rx -= np.outer(score, x_loading)
+        ry -= np.outer(score, y_loading)
+        weights.append(weight)
+        x_loadings.append(x_loading)
+        y_loadings.append(y_loading)
+    coefficients = []
+    for count in range(1, len(weights) + 1):
+        w = np.column_stack(weights[:count])
+        p = np.column_stack(x_loadings[:count])
+        q = np.column_stack(y_loadings[:count])
+        coefficients.append((w @ np.linalg.pinv(p.T @ w) @ q.T) * y_scale[None, :])
+    return x_mean, y_mean, coefficients
+
 def _folds(groups: np.ndarray, fold_count: int = 5):
     unique, inverse, counts = np.unique(groups, return_inverse=True, return_counts=True)
     if len(unique) < 2:
@@ -233,12 +281,26 @@ def _folds(groups: np.ndarray, fold_count: int = 5):
     return [np.flatnonzero(np.isin(inverse, group_indexes)) for group_indexes in assigned]
 
 
-def fit_predict(reference_path: Path, unknown_path: Path | None, trait: str,
-                preprocessing: str = "vector", sample_column: str | None = None,
-                wavelength_profile: str = "standard"):
-    trait_key = trait.lower()
-    if trait_key not in {key.lower() for key in TRAITS}:
-        raise ValueError("Choose a trait listed in the GreenHyperSpectra labeled dataset.")
+def _canonical_traits(selected: list[str] | str) -> list[str]:
+    values = [selected] if isinstance(selected, str) else list(selected)
+    canonical = {key.lower(): key for key in TRAITS}
+    traits = []
+    for value in values:
+        key = canonical.get(str(value).strip().lower())
+        if key is None:
+            raise ValueError(f"Unknown GreenHyperSpectra trait: {value}.")
+        if key not in traits:
+            traits.append(key)
+    if not traits:
+        raise ValueError("Select at least one trait to estimate.")
+    return traits
+
+
+def fit_predict_multi(reference_path: Path, unknown_path: Path | None, traits: list[str] | str,
+                      preprocessing: str = "vector", sample_column: str | None = None,
+                      wavelength_profile: str = "standard"):
+    """Fit one shared multi-response PLSR calibration and predict each selected trait."""
+    selected_traits = _canonical_traits(traits)
     if preprocessing not in {"none", "center", "snv", "vector"}:
         raise ValueError("Choose none, center, SNV, or vector preprocessing.")
     if wavelength_profile not in {"standard", "tanager1"}:
@@ -261,65 +323,94 @@ def fit_predict(reference_path: Path, unknown_path: Path | None, trait: str,
         ids, unknown_x, dropped = [], np.empty((0, len(selected_axis)), dtype=np.float64), 0
     else:
         ids, unknown_x, dropped = _read_unknown(unknown_path, selected_axis, sample_column)
-    x, y, groups, _ = _database_matrix(reference_path, trait, selected_axis)
+    x, y, groups, _ = _database_matrix(reference_path, selected_traits, selected_axis)
     x = _preprocess(x, preprocessing)
     unknown_x = _preprocess(unknown_x, preprocessing)
     max_components = min(12, x.shape[1], x.shape[0] - 1)
     validation_folds = _folds(groups, 5)
-    errors = [[] for _ in range(max_components)]
+    errors = [[[] for _ in selected_traits] for _ in range(max_components)]
     for validation_indexes in validation_folds:
         training_mask = np.ones(len(y), dtype=bool)
         training_mask[validation_indexes] = False
         train_x, train_y = x[training_mask], y[training_mask]
         val_x, val_y = x[validation_indexes], y[validation_indexes]
-        x_mean, y_mean, coefficients = _fit_pls(train_x, train_y, max_components)
+        x_mean, y_mean, coefficients = _fit_pls_multi(train_x, train_y, max_components)
         for component_index, coefficient in enumerate(coefficients):
             predicted = (val_x - x_mean) @ coefficient + y_mean
-            errors[component_index].extend((predicted - val_y).tolist())
-    component_rmse = [float(np.sqrt(np.mean(np.square(values)))) if values else float("inf") for values in errors]
-    best_components = int(np.argmin(component_rmse)) + 1
-    final_x_mean, final_y_mean, final_coefficients = _fit_pls(x, y, best_components)
-    coef = final_coefficients[best_components - 1]
-    predicted = (unknown_x - final_x_mean) @ coef + final_y_mean
-    cv_predictions = []
-    for components, rmse in enumerate(component_rmse, 1):
-        if math.isfinite(rmse):
-            cv_predictions.append({"components": components, "rmse": rmse})
-    selected_errors = np.asarray(errors[best_components - 1], dtype=np.float64)
-    cv_rmse = float(np.sqrt(np.mean(selected_errors ** 2)))
-    metrics = {"grouped_cv_rmse": cv_rmse,
-               "grouped_cv_r2": float(1 - (selected_errors @ selected_errors) /
-                                        np.sum((np.asarray(y) - np.mean(y)) ** 2)),
-               "group_count": int(len(np.unique(groups))),
-               "training_rows": int(len(y)), "components": best_components}
+            for trait_index in range(len(selected_traits)):
+                errors[component_index][trait_index].extend((predicted[:, trait_index] - val_y[:, trait_index]).tolist())
+    response_scales = y.std(axis=0, ddof=1)
+    response_scales[response_scales < 1e-12] = 1.0
+    component_rmse = []
+    for component_errors in errors:
+        values = [float(np.sqrt(np.mean(np.square(item)))) if item else float("inf") for item in component_errors]
+        component_rmse.append(values)
+    aggregate_rmse = [float(np.mean(np.asarray(values) / response_scales)) if np.isfinite(values).all() else float("inf")
+                       for values in component_rmse]
+    if not any(math.isfinite(value) for value in aggregate_rmse):
+        raise ValueError("The selected traits did not produce a usable grouped cross-validation fit.")
+    best_components = int(np.argmin(aggregate_rmse)) + 1
+    final_x_mean, final_y_mean, final_coefficients = _fit_pls_multi(x, y, best_components)
+    if len(final_coefficients) < best_components:
+        raise ValueError("The selected trait responses do not support the component count chosen by grouped validation. Select fewer traits or use a different wavelength profile.")
+    coefficient = final_coefficients[best_components - 1]
+    predicted = (unknown_x - final_x_mean) @ coefficient + final_y_mean
+    trait_metrics = {}
+    for index, trait in enumerate(selected_traits):
+        selected_errors = np.asarray(errors[best_components - 1][index], dtype=np.float64)
+        denominator = float(np.sum((y[:, index] - np.mean(y[:, index])) ** 2))
+        trait_metrics[trait] = {
+            "grouped_cv_rmse": float(np.sqrt(np.mean(selected_errors ** 2))),
+            "grouped_cv_r2": float(1 - (selected_errors @ selected_errors) / denominator) if denominator > 0 else None,
+            "unit": TRAITS[trait]["unit"],
+        }
+    metrics = {
+        "training_rows": int(len(y)), "group_count": int(len(np.unique(groups))),
+        "components": best_components,
+        "selection_metric": "mean response-standardized RMSE across selected traits",
+    }
+    response_units = {trait: TRAITS[trait]["unit"] for trait in selected_traits}
     model = {
         "format": "canopy-spatial-model", "version": 1,
-        "model_name": f"GreenHyperSpectra PLSR · {trait}",
-        "response_names": [trait], "selected_components": best_components,
+        "model_name": f"GreenHyperSpectra multi-trait PLSR · {', '.join(selected_traits)}",
+        "response_names": selected_traits, "selected_components": best_components,
         "spectral": {"columns": [f"{value:g}" for value in selected_axis],
                      "axis_values": selected_axis, "axis_unit": "nm", "axis_label": "Wavelength (nm)"},
         "preprocessing": preprocessing,
         "spectral_center": final_x_mean.tolist() if preprocessing == "center" else [0.0] * len(selected_axis),
         "x_mean": (np.zeros_like(final_x_mean) if preprocessing == "center" else final_x_mean).tolist(),
-        "coefficients": coef.reshape(-1, 1).tolist(), "y_mean": [final_y_mean],
-        "response_units": {trait: TRAITS[next(key for key in TRAITS if key.lower() == trait_key)]["unit"]},
-        "additional_predictors": [],
+        "coefficients": coefficient.tolist(), "y_mean": final_y_mean.tolist(),
+        "response_units": response_units, "additional_predictors": [],
         "input_signal": {"measure": "Reflectance", "unit": "Unitless"},
         "training": {"samples": int(len(y)), "validation": "5-fold source-grouped cross-validation",
-                     "group_column": "dataset", "cv_metrics": {trait: metrics}},
-        "method": "PLSR NIPALS trained from the user-selected GreenHyperSpectra labeled table; source-grouped component selection",
+                     "group_column": "dataset", "cv_metrics": trait_metrics},
+        "method": "Shared-latent PLS2 model fitted to the user-selected GreenHyperSpectra traits; grouped component selection",
     }
-    result_rows = [["sample_id", f"{trait}_putative_prediction"]]
-    result_rows.extend([[sample_id, f"{float(value):.10g}"] for sample_id, value in zip(ids, predicted)])
-    output = []
-    for row in result_rows:
-        output.append(",".join('"' + str(value).replace('"', '""') + '"' for value in row))
-    return {"trait": trait, "trait_label": TRAITS[next(key for key in TRAITS if key.lower() == trait_key)]["label"],
-            "unit": TRAITS[next(key for key in TRAITS if key.lower() == trait_key)]["unit"],
-            "wavelength_profile": wavelength_profile,
-            "wavelengths": len(selected_axis), "wavelength_min": min(selected_axis),
-            "wavelength_max": max(selected_axis), "unknown_spectra": len(ids),
-            "dropped_unknown_rows": dropped, "metrics": metrics,
-            "component_cv": cv_predictions, "predictions_csv": "\n".join(output) + "\n",
-            "mapping_model": model,
-            "note": "Predictions are exploratory transfer estimates from a heterogeneous reference database, not locally validated trait measurements. PLSR predictions are not clipped to the reference trait range and can fall outside it."}
+    prediction_header = ["sample_id"] + [f"{trait}_putative_prediction ({response_units[trait]})" for trait in selected_traits]
+    result_rows = [prediction_header]
+    result_rows.extend([[sample_id, *[f"{float(value):.10g}" for value in predictions]]
+                        for sample_id, predictions in zip(ids, predicted)])
+    output = [",".join('"' + str(value).replace('"', '""') + '"' for value in row) for row in result_rows]
+    trait_info = [{"key": trait, "label": TRAITS[trait]["label"], "unit": response_units[trait]} for trait in selected_traits]
+    primary_metrics = trait_metrics[selected_traits[0]]
+    return {
+        "trait": selected_traits[0], "trait_count": len(selected_traits), "trait_keys": selected_traits,
+        "traits": trait_info, "trait_label": TRAITS[selected_traits[0]]["label"],
+        "unit": response_units[selected_traits[0]], "trait_metrics": trait_metrics,
+        "wavelength_profile": wavelength_profile, "wavelengths": len(selected_axis),
+        "wavelength_min": min(selected_axis), "wavelength_max": max(selected_axis),
+        "unknown_spectra": len(ids), "dropped_unknown_rows": dropped,
+        "metrics": {**metrics, **primary_metrics},
+        "component_cv": [{"components": index + 1, "mean_response_standardized_rmse": value}
+                         for index, value in enumerate(aggregate_rmse) if math.isfinite(value)],
+        "predictions_csv": "\n".join(output) + "\n", "mapping_model": model,
+        "note": "Predictions are exploratory transfer estimates from a heterogeneous reference database, not locally validated trait measurements. All selected responses use complete-case reference rows, shared PLS2 latent components, and response-standardized component selection. Predictions are not clipped to their reference ranges.",
+    }
+
+
+def fit_predict(reference_path: Path, unknown_path: Path | None, trait: str,
+                preprocessing: str = "vector", sample_column: str | None = None,
+                wavelength_profile: str = "standard"):
+    """Backward-compatible single-trait entry point."""
+    return fit_predict_multi(reference_path, unknown_path, [trait], preprocessing,
+                             sample_column, wavelength_profile)

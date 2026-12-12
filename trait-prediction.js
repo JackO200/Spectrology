@@ -4,7 +4,7 @@
     engine: $('#traitEngineStatus'), service: $('#traitServiceStatus'), readiness: $('#traitReadiness'),
     browserNotice: $('#traitBrowserNotice'), setup: $('#traitSetup'),
     reference: $('#traitReferenceFile'), unknown: $('#traitUnknownFile'), referenceInfo: $('#traitReferenceInfo'),
-    unknownInfo: $('#traitUnknownInfo'), trait: $('#traitReferenceTarget'), preprocessing: $('#traitPreprocess'),
+    unknownInfo: $('#traitUnknownInfo'), traitOptions: $('#traitTargetOptions'), selectAllTraits: $('#selectAllTraitTargets'), clearTraits: $('#clearTraitTargets'), preprocessing: $('#traitPreprocess'),
     sampleColumn: $('#traitSampleColumn'), profile: $('#traitWavelengthProfile'), reflectance: $('#traitConfirmReflectance'),
     run: $('#runTraitPrediction'), progress: $('#traitProgress'), progressBar: $('#traitProgressBar'),
     progressText: $('#traitProgressText'), results: $('#traitResults'), resultTitle: $('#traitResultTitle'),
@@ -12,6 +12,32 @@
     downloadCsv: $('#downloadTraitPredictions'), downloadModel: $('#downloadTraitModel')
   };
   let referenceUpload = null, unknownUpload = null, lastResult = null;
+  const traits = [
+    ['cab', 'Leaf total chlorophyll a+b · Cab', 'µg/cm²'],
+    ['cw', 'Equivalent water thickness · Cw', 'cm'],
+    ['LAI', 'Leaf area index · LAI', 'm²/m²'],
+    ['cm', 'Leaf mass per area · Cm', 'g/cm²'],
+    ['cp', 'Leaf protein · Cp', 'g/cm²'],
+    ['car', 'Carotenoids · Car', 'µg/cm²'],
+    ['anth', 'Anthocyanins · Anth', 'µg/cm²'],
+    ['cbc', 'Carbon-based constituents · Cbc = Cm − Cp', 'g/cm²']
+  ];
+  function buildTraitOptions() {
+    ui.traitOptions.replaceChildren();
+    traits.forEach(([key, labelText, unit], index) => {
+      const label = document.createElement('label'), input = document.createElement('input'), text = document.createElement('span');
+      label.className = `trait-model-option${index === 0 ? ' is-selected' : ''}`;
+      input.type = 'checkbox'; input.value = key; input.checked = index === 0; input.disabled = true;
+      text.textContent = `${labelText} (${unit})`;
+      input.addEventListener('change', () => { label.classList.toggle('is-selected', input.checked); ready(); });
+      label.append(input, text); ui.traitOptions.append(label);
+    });
+  }
+  function selectedTraits() { return [...ui.traitOptions.querySelectorAll('input[type="checkbox"]:checked')].map(input => input.value); }
+  function setTraitSelection(selected) {
+    ui.traitOptions.querySelectorAll('input[type="checkbox"]').forEach(input => { input.checked = selected; input.closest('label')?.classList.toggle('is-selected', selected); });
+    ready();
+  }
 
   function setStatus(element, message, kind = '') {
     element.textContent = message;
@@ -23,13 +49,14 @@
   }
   function ready() {
     const tanagerProfile = ui.profile.value === 'tanager1';
-    const ready = Boolean(referenceUpload && (unknownUpload || tanagerProfile) && ui.reflectance.checked);
-    ui.run.disabled = !ready;
+    const selected = selectedTraits(), canRun = Boolean(referenceUpload && selected.length && (unknownUpload || tanagerProfile) && ui.reflectance.checked);
+    ui.run.disabled = !canRun;
     ui.run.firstChild.textContent = unknownUpload ? 'Fit reference and predict ' : tanagerProfile ? 'Fit reference and prepare mapping model ' : 'Fit reference and predict ';
     ui.readiness.textContent = !referenceUpload ? 'Select the labeled GreenHyperSpectra CSV.'
+      : !selected.length ? 'Select at least one trait to estimate.'
       : !unknownUpload && !tanagerProfile ? 'Upload point spectra for sample predictions, or choose Tanager-1 scene mapping to prepare a scene model.'
         : !ui.reflectance.checked ? 'Confirm that uploaded values are reflectance with wavelength headers in nm.'
-          : unknownUpload ? 'Ready to fit one trait and predict the uploaded point spectra.' : 'Ready to fit one trait and prepare a Tanager-1 mapping model. Upload the scene on Full-resolution mapping.';
+          : unknownUpload ? `Ready to fit ${selected.length} trait${selected.length === 1 ? '' : 's'} and predict the uploaded point spectra.` : `Ready to fit ${selected.length} trait${selected.length === 1 ? '' : 's'} and prepare a Tanager-1 mapping model. Upload the scene on Full-resolution mapping.`;
   }
   function upload(file, statusElement) {
     return new Promise((resolve, reject) => {
@@ -67,14 +94,17 @@
   }
   function renderMetrics(result) {
     ui.metrics.replaceChildren();
-    const items = [
-      ['Grouped CV R²', result.metrics.grouped_cv_r2.toFixed(3)],
-      ['Grouped CV RMSE', `${result.metrics.grouped_cv_rmse.toPrecision(4)} ${result.unit}`],
-      ['Reference samples', result.metrics.training_rows.toLocaleString()],
-      ['Held-out data sources', result.metrics.group_count.toLocaleString()],
-      ['Selected PLSR components', result.metrics.components.toLocaleString()],
-      ['Shared wavelengths', `${result.wavelengths} · ${result.wavelength_min.toFixed(0)}–${result.wavelength_max.toFixed(0)} nm`]
-    ];
+    const items = [];
+    for (const trait of result.traits) {
+      const metric = result.trait_metrics[trait.key];
+      const r2 = Number.isFinite(metric.grouped_cv_r2) ? metric.grouped_cv_r2.toFixed(3) : 'Not defined';
+      items.push([`${trait.label} · grouped CV R² (unitless)`, r2]);
+      items.push([`${trait.label} · grouped CV RMSE`, `${metric.grouped_cv_rmse.toPrecision(4)} ${trait.unit}`]);
+    }
+    items.push(['Reference samples', result.metrics.training_rows.toLocaleString()]);
+    items.push(['Held-out data sources', result.metrics.group_count.toLocaleString()]);
+    items.push(['Shared PLSR components', result.metrics.components.toLocaleString()]);
+    items.push(['Shared wavelengths', `${result.wavelengths} · ${result.wavelength_min.toFixed(0)}–${result.wavelength_max.toFixed(0)} nm`]);
     for (const [label, value] of items) {
       const card = document.createElement('div'); card.className = 'metric';
       const name = document.createElement('label'); name.textContent = label;
@@ -98,7 +128,7 @@
         body: JSON.stringify({
           reference_upload_id: referenceUpload.upload_id,
           unknown_upload_id: unknownUpload?.upload_id || null,
-          trait: ui.trait.value, preprocessing: ui.preprocessing.value,
+          traits: selectedTraits(), preprocessing: ui.preprocessing.value,
           sample_column: ui.sampleColumn.value.trim() || null,
           wavelength_profile: ui.profile.value
         })
@@ -108,10 +138,11 @@
       if (!response.ok) throw new Error(result.error || `Prediction failed (${response.status}).`);
       lastResult = result;
       ui.progressBar.style.width = '100%';
-      ui.resultTitle.textContent = result.unknown_spectra ? `${result.trait_label.toUpperCase()} · PREDICTIONS READY` : `${result.trait_label.toUpperCase()} · MAPPING MODEL READY`;
+      const traitNames = (result.traits || []).map(trait => `${trait.label} (${trait.unit})`).join('; ');
+      ui.resultTitle.textContent = result.unknown_spectra ? `${result.trait_count} TRAIT PREDICTIONS READY` : `${result.trait_count} TRAIT MAPPING MODEL READY`;
       ui.resultSummary.textContent = result.unknown_spectra
-        ? `${result.unknown_spectra.toLocaleString()} spectra predicted from ${result.unknown_filename}. ${result.dropped_unknown_rows.toLocaleString()} incomplete rows were omitted. The fitted reference model used ${result.metrics.training_rows.toLocaleString()} rows from ${result.metrics.group_count} source datasets and ${result.metrics.components} PLSR components. ${result.note}`
-        : `Mapping model prepared for ${result.wavelengths} retained Tanager-1 bands (${result.wavelength_min.toFixed(0)}–${result.wavelength_max.toFixed(0)} nm). The model used ${result.metrics.training_rows.toLocaleString()} labeled rows from ${result.metrics.group_count} source datasets and ${result.metrics.components} PLSR components. Download this model, then upload the JSON and your georeferenced scene on Full-resolution mapping. ${result.note}`;
+        ? `${traitNames}. ${result.unknown_spectra.toLocaleString()} spectra predicted from ${result.unknown_filename}; ${result.dropped_unknown_rows.toLocaleString()} incomplete rows were omitted. The multi-response model used ${result.metrics.training_rows.toLocaleString()} rows from ${result.metrics.group_count} source datasets and ${result.metrics.components} shared PLSR components. ${result.note}`
+        : `${traitNames}. Mapping model prepared for ${result.wavelengths} retained Tanager-1 bands (${result.wavelength_min.toFixed(0)}–${result.wavelength_max.toFixed(0)} nm). The model used ${result.metrics.training_rows.toLocaleString()} labeled rows from ${result.metrics.group_count} source datasets and ${result.metrics.components} shared PLSR components. Download this JSON, then upload it with your georeferenced scene on Full-resolution mapping. ${result.note}`;
       ui.downloadCsv.disabled = !result.unknown_spectra;
       renderMetrics(result);
       ui.results.hidden = false;
@@ -125,6 +156,7 @@
     }
   }
   async function init() {
+    buildTraitOptions();
     try {
       const response = await fetch('/api/health', { cache: 'no-store' });
       if (!response.ok) throw new Error('Local service unavailable. Start Canopy.command or Canopy.bat.');
@@ -133,7 +165,8 @@
       ui.engine.textContent = 'LOCAL ENGINE READY';
       ui.engine.classList.add('is-ready');
       ui.service.textContent = `Canopy Local ${health.version} is ready. The labeled reference (about 174 MB) and your spectra are processed on this computer.`;
-      ui.reference.disabled = false; ui.unknown.disabled = false; ui.trait.disabled = false;
+      ui.reference.disabled = false; ui.unknown.disabled = false; ui.selectAllTraits.disabled = false; ui.clearTraits.disabled = false;
+      ui.traitOptions.querySelectorAll('input').forEach(input => { input.disabled = false; });
       ui.preprocessing.disabled = false; ui.profile.disabled = false;
     } catch (error) {
       ui.engine.textContent = 'LOCAL ENGINE REQUIRED';
@@ -145,12 +178,14 @@
     ui.unknown.addEventListener('change', () => { if (ui.unknown.files[0]) selectFile(ui.unknown.files[0], 'unknown'); });
     ui.reflectance.addEventListener('change', ready);
     ui.profile.addEventListener('change', ready);
+    ui.selectAllTraits.addEventListener('click', () => setTraitSelection(true));
+    ui.clearTraits.addEventListener('click', () => setTraitSelection(false));
     ui.run.addEventListener('click', run);
     ui.downloadCsv.addEventListener('click', () => {
-      if (lastResult) download(`canopy_${lastResult.trait}_putative_predictions.csv`, lastResult.predictions_csv, 'text/csv');
+      if (lastResult) download(`canopy_${lastResult.trait_keys.join('_')}_putative_predictions.csv`, lastResult.predictions_csv, 'text/csv');
     });
     ui.downloadModel.addEventListener('click', () => {
-      if (lastResult) download(`canopy_${lastResult.trait}_greenhyperspectra_mapping_model.json`, JSON.stringify(lastResult.mapping_model, null, 2), 'application/json');
+      if (lastResult) download(`canopy_${lastResult.trait_keys.join('_')}_greenhyperspectra_mapping_model.json`, JSON.stringify(lastResult.mapping_model, null, 2), 'application/json');
     });
   }
   init();

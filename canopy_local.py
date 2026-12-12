@@ -331,7 +331,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             self.send_json({"error": f"Local table upload failed: {exc}"}, 500)
 
     def run_trait_prediction(self):
-        """Fit one source-grouped reference PLSR model and predict unknown rows."""
+        """Fit a source-grouped multi-response PLSR model for selected traits."""
         try:
             request = self.read_json()
             reference = TRAIT_FILES.get(str(request.get("reference_upload_id", "")))
@@ -350,9 +350,14 @@ class CanopyHandler(SimpleHTTPRequestHandler):
                 raise RuntimeError("The local trait prediction module could not be loaded.")
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
-            result = module.fit_predict(
+            selected_traits = request.get("traits", request.get("trait", ["cab"]))
+            if isinstance(selected_traits, str):
+                selected_traits = [selected_traits]
+            if not isinstance(selected_traits, list) or not selected_traits:
+                raise ValueError("Select at least one GreenHyperSpectra trait to estimate.")
+            result = module.fit_predict_multi(
                 reference["path"], unknown["path"] if unknown else None,
-                str(request.get("trait", "cab")),
+                [str(trait) for trait in selected_traits],
                 str(request.get("preprocessing", "vector")),
                 request.get("sample_column"),
                 wavelength_profile,
