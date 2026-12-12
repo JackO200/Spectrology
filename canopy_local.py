@@ -164,6 +164,9 @@ class CanopyHandler(SimpleHTTPRequestHandler):
         if route.path == "/api/geospatial/map-jobs":
             self.start_map_job()
             return
+        if route.path == "/api/geospatial/ace-jobs":
+            self.start_ace_job()
+            return
         match = re.fullmatch(r"/api/geospatial/maps/([a-f0-9-]+)/roi", route.path)
         if match:
             self.map_roi(match.group(1))
@@ -282,6 +285,110 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             self.send_json({"job_id": job_id, "state": "queued", "message": job["message"]}, 202)
         except (ValueError, TypeError, json.JSONDecodeError) as exc:
             self.send_json({"error": str(exc)}, 400)
+
+    def start_ace_job(self):
+        """Queue local pairwise ACE scene classification from labeled reference spectra."""
+        try:
+            request = self.read_json()
+            upload = ACTIVE_UPLOADS.get(str(request.get("upload_id", "")))
+            if not upload:
+                raise ValueError("The selected scene upload expired. Select it again.")
+            index = int(request.get("subdataset", 0))
+            if index < 0 or index > len(upload["subdatasets"]):
+                raise ValueError("The selected raster subdataset is not available.")
+            labels = request.get("labels")
+            spectra = request.get("spectra")
+            wavelengths = request.get("wavelengths")
+            if not isinstance(labels, list) or not isinstance(spectra, list) or len(labels) != len(spectra) or len(labels) < 2:
+                raise ValueError("Provide at least two labeled reference spectra.")
+            classes = sorted(set(str(value) for value in labels))
+            if len(classes) < 2 or len(classes) > 32:
+                raise ValueError("ACE classification needs 2–32 reference classes.")
+            if not isinstance(wavelengths, list) or len(wavelengths) < 2:
+                raise ValueError("Reference spectra need at least two wavelength/band columns.")
+            if any(not isinstance(row, list) or len(row) != len(wavelengths) for row in spectra):
+                raise ValueError("Every reference spectrum must have values for all spectral columns.")
+            model = {"labels": [str(value) for value in labels], "spectra": spectra,
+                     "wavelengths": wavelengths, "classes": classes}
+            job_id = str(uuid.uuid4())
+            output_path = WORK_DIR / f"classification-{job_id}.tif"
+            with STATE_LOCK:
+                JOBS[job_id] = {"job_id": job_id, "kind": "ace_classification", "state": "queued", "stage": "queued", "progress": 0, "message": "ACE references validated; waiting for a processing slot.", "filename": safe_filename(request.get("output_name", "canopy_ace_classes.tif")), "created": time.time()}
+            threading.Thread(target=self.run_ace_job, args=(job_id, upload, index, request, model, output_path), daemon=True, name=f"canopy-ace-{job_id[:8]}").start()
+            self.send_json({"job_id": job_id, "state": "queued", "message": "ACE classification queued."}, 202)
+        except (ValueError, TypeError, json.JSONDecodeError) as exc:
+            self.send_json({"error": str(exc)}, 400)
+
+    @staticmethod
+    def run_ace_job(job_id, upload, subdataset_index, request, model, output_path):
+        JOB_SEMAPHORE.acquire()
+        try:
+            import numpy as np
+            import rasterio
+            from rasterio.windows import Window
+            mapper = load_mapper()
+            target = upload["subdatasets"][subdataset_index - 1] if subdataset_index else None
+            with mapper.open_raster_source(upload["path"], target) as source:
+                metadata = mapper.inspect_source(source, upload["path"])
+                if not metadata["georeferenced"]:
+                    raise ValueError(metadata["georeferencing_note"])
+                scene_waves = metadata.get("wavelengths")
+                ref_waves = model["wavelengths"]
+                if scene_waves and len(scene_waves) == source.count:
+                    if len(scene_waves) != len(ref_waves) or not np.allclose(scene_waves, ref_waves, rtol=0.002, atol=0.01):
+                        raise ValueError("Reference and scene wavelengths must match exactly in count and order for ACE classification.")
+                    indexes = list(range(1, source.count + 1))
+                elif source.count == len(ref_waves) and request.get("confirm_band_order"):
+                    indexes = list(range(1, source.count + 1))
+                else:
+                    raise ValueError("Scene wavelength metadata are unavailable or incompatible. Confirm exact band count and order to continue.")
+                refs = np.asarray(model["spectra"], dtype=np.float64)
+                if not np.isfinite(refs).all(): raise ValueError("Reference spectra contain missing or non-finite values.")
+                classes = model["classes"]
+                # Pairwise ACE target signatures use the difference between class means;
+                # covariance is regularized for numerical stability.
+                means = {c: refs[np.array(model["labels"]) == c].mean(axis=0) for c in classes}
+                background = refs - refs.mean(axis=0)
+                cov = np.cov(background, rowvar=False) if len(refs) > 2 else np.eye(refs.shape[1])
+                cov = np.atleast_2d(cov) + np.eye(refs.shape[1]) * max(float(np.trace(np.atleast_2d(cov))) / max(1, refs.shape[1]) * 1e-5, 1e-8)
+                inv = np.linalg.pinv(cov)
+                pairs = []
+                for i, a in enumerate(classes):
+                    for b in classes[i+1:]:
+                        target_sig = means[a] - means[b]
+                        denom = float(target_sig @ inv @ target_sig)
+                        pairs.append((a, b, target_sig, denom))
+                profile = source.profile.copy(); profile.update(driver="GTiff", count=2, dtype="float32", nodata=-9999.0, compress="deflate", tiled=True, BIGTIFF="IF_SAFER")
+                tilew, tileh = min(256, source.width), min(128, source.height)
+                total = ((source.width+tilew-1)//tilew)*((source.height+tileh-1)//tileh); done=0
+                with rasterio.open(output_path, "w", **profile) as dst:
+                    dst.set_band_description(1, "Predicted class ID"); dst.set_band_description(2, "Putative confidence (%)")
+                    dst.update_tags(CANOPY_METHOD="Pairwise adaptive cosine estimator (ACE)", CANOPY_CLASSES=json.dumps({str(i+1): c for i,c in enumerate(classes)}), CANOPY_CONFIDENCE="Relative winner-vs-runner-up ACE margin; not a calibrated probability")
+                    for top in range(0, source.height, tileh):
+                        for left in range(0, source.width, tilew):
+                            hh=min(tileh,source.height-top); ww=min(tilew,source.width-left); win=Window(left,top,ww,hh)
+                            cube=source.read(indexes,window=win,masked=False); X=np.moveaxis(cube,0,-1).reshape(-1,len(indexes)).astype(np.float64)
+                            valid=np.isfinite(X).all(axis=1)
+                            if source.nodata is not None: valid &= ~(X==source.nodata).any(axis=1)
+                            out=np.full((len(X),2),-9999,dtype=np.float32)
+                            if valid.any():
+                                centered=X[valid]-refs.mean(axis=0); scores=np.zeros((len(centered),len(classes)),dtype=np.float64)
+                                for a,b,t,d in pairs:
+                                    numerator=centered @ inv @ t
+                                    denominator=np.sqrt(np.maximum((centered @ inv * centered).sum(axis=1)*d,1e-20))
+                                    ace=np.clip(numerator/denominator,-1,1)
+                                    ai,bi=classes.index(a),classes.index(b); scores[:,ai]+=ace; scores[:,bi]-=ace
+                                order=np.argsort(scores,axis=1); winclass=order[:,-1]; topv=scores[np.arange(len(scores)),winclass]; runner=scores[np.arange(len(scores)),order[:,-2]]
+                                margin=np.maximum(0,(topv-runner)/(np.abs(topv)+1e-12))*100
+                                pos=np.flatnonzero(valid); out[pos,0]=winclass+1; out[pos,1]=np.clip(margin,0,100)
+                            dst.write(out.reshape(hh,ww,2).transpose(2,0,1),window=win); done+=1
+                            with STATE_LOCK: JOBS[job_id].update(state="running",stage="classifying",progress=round(done/total*100),message=f"Classified {done:,} of {total:,} raster windows with ACE.")
+            with STATE_LOCK:
+                JOBS[job_id].update(state="complete",stage="complete",progress=100,message="ACE class and putative confidence GeoTIFF is ready.",output_path=output_path,download_url=f"/api/geospatial/download/{job_id}",summary={"classes":classes,"width":source.width,"height":source.height,"crs":metadata["crs"]})
+        except Exception as exc:
+            output_path.unlink(missing_ok=True)
+            with STATE_LOCK: JOBS[job_id].update(state="failed",stage="failed",message=str(exc),error=str(exc))
+        finally: JOB_SEMAPHORE.release()
 
     def start_map_job(self):
         """Validate a saved model and queue native-resolution full-scene prediction."""
