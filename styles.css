@@ -769,3 +769,32 @@ html[data-theme="dark"] .outline-btn{background:#25372b;border-color:#718a75;col
 html[data-theme="dark"] .outline-btn:hover:not(:disabled){background:#304638;border-color:#a1c5a4;color:#fff}
 html[data-theme="dark"] .outline-btn:focus-visible{outline:3px solid #e3c48e;outline-offset:2px}
 html[data-theme="dark"] .quiet-btn,html[data-theme="dark"] .text-link{color:#d8e6d9}
+/* Keep the homepage TRY lookup panel in the same high-contrast palette. */
+html[data-theme="dark"] .try-lookup-card{background:#1d2721;border-color:#4a5d4e;color:#e3e9e3}
+html[data-theme="dark"] .try-lookup-heading p,
+html[data-theme="dark"] .try-lookup-source [role="status"],
+html[data-theme="dark"] .try-species-results,
+html[data-theme="dark"] .try-record-table td,
+html[data-theme="dark"] .try-apply-row [role="status"]{color:#d0ddd1}
+html[data-theme="dark"] .try-lookup-source,
+html[data-theme="dark"] .try-species-results{background:#202c24;border-color:#536557}
+html[data-theme="dark"] .try-lookup-card .outline-btn{background:#25372b;border-color:#718a75;color:#edf5ee}
+html[data-theme="dark"] .try-lookup-card .outline-btn:hover:not(:disabled){background:#304638;border-color:#a1c5a4;color:#fff}
+
+/* Give data tables and remaining white utility panels a consistent dark surface. */
+html[data-theme="dark"] table{background:#1d2721;color:#dbe5dc}
+html[data-theme="dark"] table th{background:#28362b;color:#e0e9e1;border-color:#536557}
+html[data-theme="dark"] table td{color:#d0ddd1;border-color:#536557}
+html[data-theme="dark"] .data-access-grid>a,
+html[data-theme="dark"] .batch-queue-list>li,
+html[data-theme="dark"] .local-raster-metadata,
+html[data-theme="dark"] .mapping-trait-picker,
+html[data-theme="dark"] .map-display-card,
+html[data-theme="dark"] .map-metadata-card,
+html[data-theme="dark"] .map-spectrum-card{background:#1d2721;border-color:#4a5d4e;color:#dbe5dc}
+html[data-theme="dark"] .data-access-grid b,
+html[data-theme="dark"] .data-access-grid p,
+html[data-theme="dark"] .data-access-link,
+html[data-theme="dark"] .batch-queue-list>li,
+html[data-theme="dark"] .batch-queue-list small,
+html[data-theme="dark"] .local-raster-metadata dd{color:#d0ddd1}
