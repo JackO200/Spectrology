@@ -670,3 +670,53 @@ html[data-theme="dark"] .plot-area::-webkit-scrollbar-track,
 html[data-theme="dark"] .loading-plot::-webkit-scrollbar-track,
 html[data-theme="dark"] .correlation-table-scroll::-webkit-scrollbar-track,
 html[data-theme="dark"] .prediction-matrix-scroll::-webkit-scrollbar-track{background:#26332a}
+
+/* Raise the working text scale on local preparation and mapping pages. */
+body.secondary-page.mapping-page,
+body.secondary-page.processing-page{font-size:16px}
+body.secondary-page.mapping-page .processing-lead,
+body.secondary-page.mapping-page .mapping-warning,
+body.secondary-page.mapping-page .mapping-service-banner,
+body.secondary-page.mapping-page .mapping-confirm,
+body.secondary-page.mapping-page .local-job-actions [role="status"],
+body.secondary-page.mapping-page .mapping-complete p,
+body.secondary-page.processing-page .local-processing-heading p,
+body.secondary-page.processing-page .local-service-banner,
+body.secondary-page.processing-page .local-job-actions [role="status"],
+body.secondary-page.processing-page .local-job-result p,
+body.secondary-page.processing-page .local-privacy-note{font-size:16px;line-height:1.65}
+body.secondary-page.mapping-page .mapping-options-grid>label,
+body.secondary-page.processing-page .local-form-grid>label,
+body.secondary-page.processing-page .local-bounds-fields>label{font-size:15px;line-height:1.55}
+body.secondary-page.mapping-page .mapping-options-grid input,
+body.secondary-page.mapping-page .mapping-options-grid select,
+body.secondary-page.processing-page .local-form-grid input,
+body.secondary-page.processing-page .local-form-grid select,
+body.secondary-page.processing-page .local-bounds-fields input{font-size:16px}
+body.secondary-page.mapping-page .mapping-file-card small,
+body.secondary-page.mapping-page .mapping-options-grid small,
+body.secondary-page.mapping-page .local-raster-metadata dd,
+body.secondary-page.mapping-page .map-metadata-details dd,
+body.secondary-page.mapping-page .spectrum-metadata-line,
+body.secondary-page.processing-page .local-file-input small,
+body.secondary-page.processing-page .local-raster-metadata dd,
+body.secondary-page.processing-page .local-job-result p{font-size:15px;line-height:1.6}
+body.secondary-page.mapping-page .local-raster-metadata dt,
+body.secondary-page.processing-page .local-raster-metadata dt{font-size:12px}
+body.secondary-page.mapping-page .mapping-file-card input,
+body.secondary-page.mapping-page .local-job-actions .primary-btn,
+body.secondary-page.processing-page .local-job-actions .primary-btn{font-size:15px}
+html[data-theme="dark"] body.secondary-page.mapping-page .local-raster-metadata dd,
+html[data-theme="dark"] body.secondary-page.mapping-page .local-job-actions [role="status"],
+html[data-theme="dark"] body.secondary-page.mapping-page .mapping-confirm,
+html[data-theme="dark"] body.secondary-page.processing-page .local-service-banner,
+html[data-theme="dark"] body.secondary-page.processing-page .local-job-actions [role="status"],
+html[data-theme="dark"] body.secondary-page.processing-page .local-raster-metadata dd{color:#d0ddd1}
+.map-view-toggle{display:flex;flex-wrap:wrap;gap:7px;margin:-3px 0 12px}
+.map-view-toggle button{border:1px solid #d9e2d8;border-radius:4px;padding:7px 11px;background:#f8faf6;color:#526457;font:600 13px var(--sans);cursor:pointer}
+.map-view-toggle button:hover{border-color:#92ad94}
+.map-view-toggle button.is-active{background:#315e48;border-color:#315e48;color:#fff}
+.map-view-toggle button:disabled{opacity:.65;cursor:progress}
+html[data-theme="dark"] .map-view-toggle button{background:#202c24;border-color:#536557;color:#d0ddd1}
+html[data-theme="dark"] .map-view-toggle button.is-active{background:#456f50;border-color:#729875;color:#fff}
+@media(max-width:520px){.map-view-toggle button{flex:1 1 auto;font-size:14px}}

@@ -15,6 +15,7 @@
     inspector: $('mapInspector'), title: $('inspectorTitle'), summary: $('inspectorSummary'),
     downloadMap: $('downloadPredictionMap'), downloadMetadata: $('downloadMapMetadata'),
     mapCanvas: $('mappingPreview'), mode: $('mapViewMode'), min: $('mapPreviewMin'), max: $('mapPreviewMax'),
+    legendScale: $('mapPreviewLegendScale'), showPrediction: $('showPredictionMap'), showScene: $('showFalseColorScene'),
     valid: $('mapPreviewValid'), drawRoi: $('toggleRoiDraw'), finishRoi: $('finishRoi'), clearRoi: $('clearRoi'),
     pixelStatus: $('mapPixelStatus'), rawMetadata: $('mapRawMetadata'), metadata: $('mapMetadataDetails'),
     spectrumCanvas: $('mapSpectrumPlot'), spectrumTitle: $('inspectedSpectrumTitle'),
@@ -23,7 +24,8 @@
   if (!ui.model) return;
 
   let localReady = false, model = null, modelFileName = '', uploadId = '', sceneInfo = null;
-  let mapId = '', mapInfo = null, preview = null, previewData = null;
+  let previousPartialRangePossible = false;
+  let mapId = '', mapInfo = null, preview = null, previewData = null, scenePreviewData = null, mapDisplayMode = 'prediction';
   let drawingRoi = false, roiVertices = [], currentSpectrum = null, resizeObserver = null;
 
   function setService(message, kind = '') {
@@ -50,6 +52,8 @@
     const partialRangePossible = Boolean(hasWavelengthMetadata && !wavelengthMatchPossible
       && Math.max(...modelNm) > sceneRangeNm[0] && Math.min(...modelNm) < sceneRangeNm[1]
       && ['none', 'center'].includes(model?.preprocessing));
+    if (partialRangePossible && !previousPartialRangePossible && ui.partialRange) ui.partialRange.checked = true;
+    previousPartialRangePossible = partialRangePossible;
     if (ui.partialRangeLabel) ui.partialRangeLabel.hidden = !partialRangePossible;
     if (!partialRangePossible && ui.partialRange) ui.partialRange.checked = false;
     const modelBandIndexes = hasWavelengthMetadata
@@ -141,7 +145,7 @@
       const parsed = JSON.parse(await file.text());
       if (parsed.format !== 'canopy-spatial-model' || parsed.version !== 1) throw new Error('Choose a Canopy reusable spatial model JSON.');
       if (!parsed.response_names?.length || !parsed.spectral?.columns?.length || !parsed.coefficients?.length) throw new Error('This model JSON is missing response, spectral band, or coefficient information.');
-      model = parsed; modelFileName = file.name;
+      model = parsed; modelFileName = file.name; previousPartialRangePossible = false;
       ui.response.replaceChildren(); parsed.response_names.forEach((name, index) => ui.response.add(new Option(name, String(index))));
       ui.response.disabled = false;
       ui.modelStatus.textContent = `${parsed.response_names.length} response(s) · ${parsed.spectral.columns.length} spectral bands · ${parsed.selected_components} components · ${parsed.preprocessing} preprocessing · ${file.name}`;
@@ -152,7 +156,7 @@
   ui.model.addEventListener('change', event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; loadModel(file); });
   ui.scene.addEventListener('change', async event => {
     const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (!file || !localReady) return;
-    uploadId = ''; sceneInfo = null; ui.sceneMetadata.hidden = true; ui.run.disabled = true;
+    uploadId = ''; sceneInfo = null; previousPartialRangePossible = false; ui.partialRange.checked = true; ui.sceneMetadata.hidden = true; ui.run.disabled = true;
     ui.sceneStatus.textContent = `Preparing local upload · ${(file.size / 1e9).toFixed(2)} GB…`;
     try {
       const result = await uploadScene(file); uploadId = result.upload_id; populateSubdatasets(result); await inspectSubdataset();
@@ -166,7 +170,7 @@
     event.preventDefault(); sceneDropCard.classList.remove('is-dragging');
     const file = event.dataTransfer?.files?.[0];
     if (!file || !localReady) return;
-    uploadId = ''; sceneInfo = null; ui.sceneMetadata.hidden = true; ui.run.disabled = true;
+    uploadId = ''; sceneInfo = null; previousPartialRangePossible = false; ui.partialRange.checked = true; ui.sceneMetadata.hidden = true; ui.run.disabled = true;
     ui.sceneStatus.textContent = `Preparing local upload · ${(file.size / 1e9).toFixed(2)} GB…`;
     uploadScene(file).then(result => {
       uploadId = result.upload_id; populateSubdatasets(result); return inspectSubdataset();
@@ -218,10 +222,11 @@
     return { width, height };
   }
   function drawPreview() {
-    if (!previewData) return;
-    const canvas = ui.mapCanvas, { width, height } = canvasSize(canvas, previewData.width / previewData.height), ctx = canvas.getContext('2d');
-    const overview = document.createElement('canvas'); overview.width = previewData.width; overview.height = previewData.height;
-    overview.getContext('2d').putImageData(previewData.image, 0, 0);
+    const displayData = mapDisplayMode === 'scene' && scenePreviewData ? scenePreviewData : previewData;
+    if (!displayData) return;
+    const canvas = ui.mapCanvas, { width, height } = canvasSize(canvas, displayData.width / displayData.height), ctx = canvas.getContext('2d');
+    const overview = document.createElement('canvas'); overview.width = displayData.width; overview.height = displayData.height;
+    overview.getContext('2d').putImageData(displayData.image, 0, 0);
     ctx.clearRect(0, 0, width, height); ctx.drawImage(overview, 0, 0, width, height);
     if (roiVertices.length) {
       ctx.beginPath(); roiVertices.forEach((point, index) => { const x = point[0] / previewData.sourceWidth * width, y = point[1] / previewData.sourceHeight * height; index ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
@@ -229,8 +234,52 @@
       roiVertices.forEach(point => { ctx.beginPath(); ctx.arc(point[0] / previewData.sourceWidth * width, point[1] / previewData.sourceHeight * height, 4, 0, Math.PI * 2); ctx.fillStyle = '#fff1d9'; ctx.fill(); });
     }
   }
+  function setMapDisplay(mode) {
+    mapDisplayMode = mode;
+    ui.showPrediction.classList.toggle('is-active', mode === 'prediction');
+    ui.showPrediction.setAttribute('aria-pressed', String(mode === 'prediction'));
+    ui.showScene.classList.toggle('is-active', mode === 'scene');
+    ui.showScene.setAttribute('aria-pressed', String(mode === 'scene'));
+    if (mode === 'prediction' && previewData) {
+      ui.min.textContent = previewData.low.toPrecision(5); ui.max.textContent = previewData.high.toPrecision(5);
+      ui.legendScale.hidden = false; ui.valid.textContent = `${mapInfo.summary.valid_pixels.toLocaleString()} valid predictions`;
+      ui.pixelStatus.textContent = 'Prediction view. Click a pixel or draw a polygon ROI to inspect its source spectrum.';
+      ui.mapCanvas.setAttribute('aria-label', 'Predicted trait map overview. Click a pixel to inspect its spectrum; draw an ROI to summarize an area.');
+      drawPreview(); return;
+    }
+    if (scenePreviewData) {
+      ui.min.textContent = 'Original scene'; ui.max.textContent = 'False-color display';
+      ui.legendScale.hidden = true; ui.valid.textContent = scenePreviewData.composition;
+      ui.pixelStatus.textContent = `Original scene composite · ${scenePreviewData.composition} · display stretch only; map values are unchanged.`;
+      ui.mapCanvas.setAttribute('aria-label', 'False-color composite of the original spectral scene. Click a pixel to inspect its spectrum.');
+      drawPreview(); return;
+    }
+    loadScenePreview();
+  }
+  async function loadScenePreview() {
+    if (!mapInfo?.scene_preview_url) { ui.pixelStatus.textContent = 'Original-scene preview is unavailable for this map session.'; setMapDisplay('prediction'); return; }
+    ui.showScene.disabled = true; ui.pixelStatus.textContent = 'Rendering a downsampled false-color overview from the original scene…';
+    try {
+      const { response } = await api(mapInfo.scene_preview_url), bytes = await response.arrayBuffer();
+      const width = Number(response.headers.get('X-Canopy-width')), height = Number(response.headers.get('X-Canopy-height'));
+      const sourceWidth = Number(response.headers.get('X-Canopy-source-width')), sourceHeight = Number(response.headers.get('X-Canopy-source-height'));
+      const composition = response.headers.get('X-Canopy-composition') || 'False-color band composite';
+      const image = new ImageData(new Uint8ClampedArray(bytes), width, height);
+      scenePreviewData = { image, width, height, sourceWidth, sourceHeight, composition };
+      if (mapDisplayMode !== 'scene') return;
+      ui.min.textContent = 'Original scene'; ui.max.textContent = 'False-color display';
+      ui.legendScale.hidden = true; ui.valid.textContent = composition;
+      ui.pixelStatus.textContent = `Original scene composite · ${composition} · display stretch only; map values are unchanged.`;
+      ui.mapCanvas.setAttribute('aria-label', 'False-color composite of the original spectral scene. Click a pixel to inspect its spectrum.');
+      drawPreview();
+    } catch (error) { if (mapDisplayMode === 'scene') { ui.pixelStatus.textContent = `Could not render original-scene preview: ${error.message}`; setMapDisplay('prediction'); } }
+    finally { ui.showScene.disabled = false; }
+  }
   async function loadInspector(id) {
-    mapId = id; ui.inspector.hidden = false; ui.title.textContent = 'Loading prediction map…'; ui.pixelStatus.textContent = 'Reading overview and map metadata from the local service…';
+    mapId = id; scenePreviewData = null; mapDisplayMode = 'prediction';
+    ui.showPrediction.classList.add('is-active'); ui.showPrediction.setAttribute('aria-pressed', 'true');
+    ui.showScene.classList.remove('is-active'); ui.showScene.setAttribute('aria-pressed', 'false');
+    ui.inspector.hidden = false; ui.title.textContent = 'Loading prediction map…'; ui.pixelStatus.textContent = 'Reading overview and map metadata from the local service…';
     try {
       const { value } = await api(`/api/geospatial/maps/${id}`); mapInfo = value;
       ui.title.textContent = `Predicted ${value.summary.response}`;
@@ -261,10 +310,13 @@
       }
       previewData = { image, width, height, sourceWidth, sourceHeight, low, high };
       ui.min.textContent = low.toPrecision(5); ui.max.textContent = high.toPrecision(5); ui.valid.textContent = `${value.summary.valid_pixels.toLocaleString()} valid source pixels`;
+      ui.legendScale.hidden = false;
       drawPreview(); ui.pixelStatus.textContent = 'Click a map pixel to inspect its spectrum, or draw a polygon ROI.';
       ui.inspector.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (error) { ui.pixelStatus.textContent = `Could not load map inspector: ${error.message}`; }
   }
+  ui.showPrediction.addEventListener('click', () => setMapDisplay('prediction'));
+  ui.showScene.addEventListener('click', () => setMapDisplay('scene'));
   function setSpectrum(data, title, subtitle, standardDeviation = null) {
     if (standardDeviation) data.standard_deviation = standardDeviation;
     currentSpectrum = data; ui.spectrumTitle.textContent = title; ui.spectrumLine.textContent = subtitle; ui.downloadSpectrum.disabled = false;

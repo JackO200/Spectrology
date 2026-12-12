@@ -136,6 +136,10 @@ class CanopyHandler(SimpleHTTPRequestHandler):
         if match:
             self.map_preview(match.group(1))
             return
+        match = re.fullmatch(r"/api/geospatial/maps/([a-f0-9-]+)/scene-preview", route.path)
+        if match:
+            self.map_scene_preview(match.group(1))
+            return
         match = re.fullmatch(r"/api/geospatial/maps/([a-f0-9-]+)/pixel", route.path)
         if match:
             self.map_pixel(match.group(1), parse_qs(route.query))
@@ -372,7 +376,8 @@ class CanopyHandler(SimpleHTTPRequestHandler):
                                   "preprocessing": record["model"].get("preprocessing"),
                                   "training": record["model"].get("training")},
                         "download_url": f"/api/geospatial/download/{map_id}",
-                        "preview_url": f"/api/geospatial/maps/{map_id}/preview"})
+                        "preview_url": f"/api/geospatial/maps/{map_id}/preview",
+                        "scene_preview_url": f"/api/geospatial/maps/{map_id}/scene-preview"})
 
     def map_preview(self, map_id: str):
         with STATE_LOCK:
@@ -393,6 +398,27 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             self.wfile.write(payload)
         except Exception as exc:
             self.send_json({"error": f"Could not build the display preview: {exc}"}, 500)
+
+    def map_scene_preview(self, map_id: str):
+        """Return a downsampled false-color view of the original spectral scene."""
+        with STATE_LOCK:
+            record = MAPS.get(map_id)
+        if not record or not record["source_path"].exists():
+            self.send_json({"error": "This source-scene session has expired."}, 404)
+            return
+        try:
+            rgba, metadata = load_mapper().preview_scene(record["source_path"], record["source_dataset"])
+            payload = rgba.tobytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-store")
+            for key, value in metadata.items():
+                self.send_header("X-Canopy-" + key.replace("_", "-"), str(value))
+            self.end_headers()
+            self.wfile.write(payload)
+        except Exception as exc:
+            self.send_json({"error": f"Could not build the source false-color preview: {exc}"}, 500)
 
     def map_pixel(self, map_id: str, query: dict):
         with STATE_LOCK:

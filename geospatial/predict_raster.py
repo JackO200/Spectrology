@@ -539,6 +539,76 @@ def preview_values(map_path: Path, max_width: int = 1200, max_height: int = 800)
     return values, metadata
 
 
+def preview_scene(source_path: Path, dataset_name: str | None,
+                  max_width: int = 1000, max_height: int = 600) -> tuple[np.ndarray, dict]:
+    """Build a small display-only RGBA false-color preview of the source cube.
+
+    The source raster and its georeferencing are untouched. For wavelengths
+    spanning visible and NIR, RGB is NIR/red/green (800/660/550 nm); otherwise
+    three wavelength-ordered bands are selected across the available spectrum.
+    Each channel gets a 2–98 percentile display stretch for visual contrast.
+    """
+    with open_raster_source(source_path, dataset_name) as source:
+        scale = min(1.0, max_width / source.width, max_height / source.height)
+        out_width = max(1, round(source.width * scale))
+        out_height = max(1, round(source.height * scale))
+        wavelengths, unit = wavelengths_from_dataset(source)
+        wavelength_nm = _to_nm(wavelengths, unit) if wavelengths else None
+        if wavelength_nm and len(wavelength_nm) == source.count:
+            order = np.argsort(wavelength_nm)
+            ordered_nm = np.asarray(wavelength_nm)[order]
+            if source.count >= 3 and ordered_nm[0] <= 550 and ordered_nm[-1] >= 800:
+                targets = [800.0, 660.0, 550.0]
+                selected = []
+                for target in targets:
+                    candidates = [int(index) for index in order if int(index) not in selected]
+                    selected.append(min(candidates, key=lambda index: abs(wavelength_nm[index] - target)))
+                composition = "False color RGB: NIR/red/green - " + "/".join(
+                    f"{wavelength_nm[index]:.0f} nm" for index in selected)
+            else:
+                positions = [0.8, 0.55, 0.3]
+                selected = [int(order[round((len(order) - 1) * position)]) for position in positions]
+                composition = "False color RGB bands: " + "/".join(
+                    f"band {index + 1} ({wavelength_nm[index]:.0f} nm)" for index in selected)
+        else:
+            positions = [0.8, 0.55, 0.3]
+            selected = [round((source.count - 1) * position) for position in positions]
+            composition = "False color RGB bands: " + "/".join(f"band {index + 1}" for index in selected)
+
+        if isinstance(source, TanagerOrthoCube):
+            rows = np.linspace(0, source.height - 1, out_height).astype(np.intp)
+            cols = np.linspace(0, source.width - 1, out_width).astype(np.intp)
+            bands = np.empty((3, out_height, out_width), dtype=np.float32)
+            for channel, band_index in enumerate(selected):
+                bands[channel] = np.stack([
+                    np.asarray(source._dataset[band_index, int(row), cols], dtype=np.float32)
+                    for row in rows
+                ])
+        else:
+            sampled = source.read([index + 1 for index in selected],
+                                  out_shape=(3, out_height, out_width),
+                                  resampling=Resampling.average, masked=True).astype(np.float32)
+            bands = sampled.filled(np.nan)
+        nodata = source.nodata
+        valid = np.isfinite(bands).all(axis=0)
+        if nodata is not None:
+            valid &= (bands != nodata).all(axis=0)
+        if not valid.any():
+            raise ValueError("No valid source pixels are available for a false-color preview.")
+        rgba = np.zeros((out_height, out_width, 4), dtype=np.uint8)
+        for channel in range(3):
+            channel_values = bands[channel][valid]
+            low, high = np.percentile(channel_values, [2, 98])
+            if not math.isfinite(float(high)) or high <= low:
+                high = low + 1.0
+            rgba[:, :, channel] = np.clip((bands[channel] - low) / (high - low), 0, 1) * 255
+        rgba[:, :, 3] = valid.astype(np.uint8) * 255
+        metadata = {"width": out_width, "height": out_height,
+                    "source_width": source.width, "source_height": source.height,
+                    "composition": composition, "display_stretch": "per-channel 2nd-98th percentile"}
+    return rgba, metadata
+
+
 def pixel_info(map_path: Path, source_path: Path, source_name: str | None,
                source_indexes: list[int], model: dict, row: int, col: int,
                value_scale: float, value_offset: float, band_plan: dict | None = None) -> dict:
