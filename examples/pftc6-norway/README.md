@@ -24,6 +24,12 @@ The data paper reports CC BY licensing. Cite the data paper and dataset when reu
 
 The hyperspectral and trait datasets have linked but not necessarily identical sampling coverage. Confirm that rows refer to the same sampled individuals before modeling. A successful join does not by itself establish that validation is independent or that a model transfers to other sites, species, instruments, or experiments.
 
+## In-app sample
+
+The guided examples link to a compact reference-classification demo generated from the handheld spectra file (`xek87`). It contains 24 source spectra from four species and 36 wavelength columns sampled across the measured axis. Six spectra per species are selected at regular intervals through that species' source rows; four are references and two are held out for the demo. The page can load the data directly in the browser or in Canopy's local launcher, without an OSF download step.
+
+This is a spectral classification walkthrough. The separate PFTC6 trait tables do not contain matching individual sample keys for these handheld spectra, so this subset is not a paired PLSR spectra-to-traits example and must not be presented as one. The small subset is derived from the authors' public data and retains the study citation below.
+
 ## Citation
 
 Vandvik, V., Halbritter, A. H., Macias-Fauria, M., et al. (2025). Plant traits and associated ecological data from global change experiments and climate gradients in Norway. *Scientific Data*, 12, 1477. https://doi.org/10.1038/s41597-025-05509-4
