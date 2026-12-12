@@ -13,6 +13,7 @@
 
 # Large source-data formats and archives (hyperspectral cubes, rasters, archives, and workbooks).
 *.zip
+!examples/downloads/canopy-example-data.zip
 *.tif
 *.tiff
 *.h5

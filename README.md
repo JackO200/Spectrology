@@ -42,7 +42,7 @@ Scene support depends on the GDAL-readable layout and georeferencing in the file
 
 ## Examples, custom analysis, and data
 
-- [`examples.html`](examples.html) provides guided practice using the AraDiv Arabidopsis spectra/traits dataset, in-browser PFTC6 Norway and Griffith spectral classification demos, a compact NEON scene, and the local Tanager-1 single-trait mapping workflow. Full external archives remain linked from the guides.
+- [`examples.html`](examples.html) provides guided practice using the AraDiv Arabidopsis spectra/traits dataset, in-browser PFTC6 Norway and Griffith spectral classification demos, compact NEON/EMIT scene examples, and the local Tanager-1 single-trait mapping workflow. **Download all bundled example data** retrieves the compact files for browser and local use; the ZIP manifest identifies external inputs and full archives that remain separately hosted.
 - [`custom-analysis/README.md`](custom-analysis/README.md) documents the custom-analysis handoff and integration contract. Canopy does not execute arbitrary user scripts in the browser.
 - The landing page’s **Need data?** section links to [NASA Earthdata Search](https://search.earthdata.nasa.gov/search) and Planet’s [Tanager-1 STAC catalog](https://www.planet.com/data/stac/browser/tanager-core-imagery/catalog.json).
 - TRY trait records are user-supplied. Follow TRY’s access terms and preserve the source, units, and provenance of any reference values.
