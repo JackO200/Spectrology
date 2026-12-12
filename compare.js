@@ -25,9 +25,70 @@
   $('referenceFile').addEventListener('change',e=>loadFiles([...e.target.files],'reference'));$('unknownFile').addEventListener('change',e=>loadFiles([...e.target.files],'unknown'));
   $('loadNorwayDemo')?.addEventListener('click',()=>{try{const all=window.CANOPY_NORWAY_DEMO;if(!all)throw Error('The bundled PFTC6 Norway sample did not load.');const groups=new Map();all.rows.forEach(row=>{const list=groups.get(row.Class)||[];list.push(row);groups.set(row.Class,list);});const referenceRows=[],unknownRows=[];for(const group of groups.values()){referenceRows.push(...group.slice(0,4));unknownRows.push(...group.slice(4));}state.reference={headers:all.headers,rows:referenceRows,source:'PFTC6 Norway handheld spectra'};state.unknown={headers:all.headers,rows:unknownRows,source:'Held-out PFTC6 Norway spectra'};$('referenceFile').nextElementSibling.textContent=`PFTC6 Norway sample · ${referenceRows.length} spectra across ${groups.size} species`;$('unknownFile').nextElementSibling.textContent=`Held out · ${unknownRows.length} spectra · two per species`;ready();$('compareStatus').textContent='Norway demo loaded. Choose ACE or PLSR and compare.';}catch(error){$('compareStatus').textContent=error.message;}});
   $('loadGriffithDemo')?.addEventListener('click',()=>{try{const all=window.CANOPY_GRIFFITH_DEMO;if(!all)throw Error('The bundled Griffith demo data did not load.');const groups=new Map();all.rows.forEach(row=>{const list=groups.get(row.Species)||[];list.push(row);groups.set(row.Species,list);});const referenceRows=[],unknownRows=[];for(const group of groups.values()){if(group.length<2)continue;referenceRows.push(...group.slice(0,-1));unknownRows.push(group.at(-1));}state.reference={headers:all.headers,rows:referenceRows,source:'Griffith 2023 sample'};state.unknown={headers:all.headers,rows:unknownRows,source:'Held-out Griffith sample spectra'};$('referenceFile').nextElementSibling.textContent=`Griffith sample · ${referenceRows.length} reference spectra across ${groups.size} species`;$('unknownFile').nextElementSibling.textContent=`Held out · ${unknownRows.length} spectra · one per species`;ready();$('compareStatus').textContent='Griffith demo loaded. Choose ACE or PLSR and compare.';}catch(error){$('compareStatus').textContent=error.message;}});
-  function spectralAxis(header){const value=String(header).trim(),m=value.match(/(?:(?:wave(?:length)?|wl|x)[_\s:-]*)?([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*(nm|nanometers?|um|µm|micrometers?)?/i);if(!m)return null;let n=Number(m[1]);if(!Number.isFinite(n))return null;if(/um|µm|micro/i.test(m[2]||''))n*=1000;return n;}
-  function matrix(table,cols){return table.rows.map((row,i)=>cols.map(c=>{const value=Number(row[c]);if(!Number.isFinite(value))throw Error(`Non-numeric or missing value in ${c}, row ${i+2}.`);return value;}));}
+  function spectralAxis(header){const value=String(header).trim(),m=value.match(/^(?:(?:wave(?:length)?|wl|x)[_\s:-]*)?([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*(nm|nanometers?|um|µm|micrometers?)?$/i);if(!m)return null;let n=Number(m[1]);if(!Number.isFinite(n))return null;if(/um|µm|micro/i.test(m[2]||''))n*=1000;return n;}
+  function matrix(table,cols){return table.rows.map((row,i)=>cols.map(c=>{const raw=row[c];if(raw==null||String(raw).trim()==='')throw Error(`Missing spectral value in ${c}, row ${i+2}.`);const value=Number(raw);if(!Number.isFinite(value))throw Error(`Non-numeric spectral value in ${c}, row ${i+2}.`);return value;}));}
   function escapeHtml(value){return String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
+  // Align both tables on unknown-sensor bands that fall inside the reference coverage.
+  // Reference spectra are linearly interpolated only within that shared wavelength range.
+  function alignedMatrices(reference,unknown,classColumn){
+    const getBands=(table,excluded)=>table.headers.map(header=>({header,wavelength:spectralAxis(header)})).filter(item=>item.header!==excluded&&item.wavelength!=null).sort((a,b)=>a.wavelength-b.wavelength);
+    const referenceBands=getBands(reference,classColumn),unknownBands=getBands(unknown,$('unknownId').value);
+    if(referenceBands.length<2||unknownBands.length<2)throw Error('Both tables need at least two numeric wavelength columns with nm or µm headers.');
+    const duplicateAxis=bands=>bands.some((band,index)=>index>0&&Math.abs(band.wavelength-bands[index-1].wavelength)<1e-9);
+    if(duplicateAxis(referenceBands)||duplicateAxis(unknownBands))throw Error('Spectral headers contain duplicate wavelength positions. Keep one column per wavelength.');
+    const low=Math.max(referenceBands[0].wavelength,unknownBands[0].wavelength),high=Math.min(referenceBands.at(-1).wavelength,unknownBands.at(-1).wavelength);
+    if(!(low<high))throw Error('Reference and unknown spectra do not have an overlapping wavelength range.');
+    const grid=unknownBands.filter(band=>band.wavelength>=low&&band.wavelength<=high);
+    if(grid.length<2)throw Error('The shared wavelength range contains fewer than two unknown-sensor bands.');
+    const referenceValues=matrix(reference,referenceBands.map(band=>band.header)),unknownValues=matrix(unknown,grid.map(band=>band.header));
+    const referenceAxis=referenceBands.map(band=>band.wavelength);
+    const interpolate=(row,wavelength)=>{
+      let right=referenceAxis.findIndex(value=>value>=wavelength);
+      if(right<0)right=referenceAxis.length-1;
+      if(Math.abs(referenceAxis[right]-wavelength)<1e-8||right===0)return row[right];
+      const left=right-1,fraction=(wavelength-referenceAxis[left])/(referenceAxis[right]-referenceAxis[left]);
+      return row[left]*(1-fraction)+row[right]*fraction;
+    };
+    return {trainRaw:referenceValues.map(row=>grid.map(band=>interpolate(row,band.wavelength))),testRaw:unknownValues,cols:grid.map(band=>band.header),wavelengths:grid.map(band=>band.wavelength)};
+  }
+  // Scale unknown spectra with training-only means and standard deviations.
+  function standardize(train,test){
+    const means=train[0].map((_,column)=>train.reduce((sum,row)=>sum+row[column],0)/train.length);
+    const deviations=means.map((mean,column)=>Math.sqrt(train.reduce((sum,row)=>sum+(row[column]-mean)**2,0)/Math.max(1,train.length-1))||1);
+    const scale=rows=>rows.map(row=>row.map((value,column)=>(value-means[column])/deviations[column]));
+    return [scale(train),scale(test)];
+  }
+  // Fit a compact multiresponse NIPALS PLSR model to one-hot class indicators.
+  function pls(trainRows,labels,testRows,classes){
+    const rawX=trainRows.map(row=>row.x[0]),rawTest=testRows.map(row=>row.x[0]),n=rawX.length,p=rawX[0].length,q=classes.length;
+    const xMean=rawX[0].map((_,column)=>rawX.reduce((sum,row)=>sum+row[column],0)/n),y=labels.map(label=>classes.map(name=>label===name?1:0)),yMean=classes.map((_,column)=>y.reduce((sum,row)=>sum+row[column],0)/n);
+    let X=rawX.map(row=>row.map((value,column)=>value-xMean[column])),Y=y.map(row=>row.map((value,column)=>value-yMean[column]));
+    const components=Math.max(1,Math.min(8,p,n-1)),weights=[],xLoadings=[],yLoadings=[];
+    for(let component=0;component<components;component++){
+      let u=Y.map(row=>row[0]),w=Array(p).fill(0),t=Array(n).fill(0),qLoad=Array(q).fill(0);
+      for(let iteration=0;iteration<50;iteration++){
+        w=Array(p).fill(0);for(let i=0;i<n;i++)for(let j=0;j<p;j++)w[j]+=X[i][j]*u[i];
+        const norm=Math.sqrt(w.reduce((sum,value)=>sum+value*value,0));if(norm<1e-12)break;w=w.map(value=>value/norm);
+        t=X.map(row=>row.reduce((sum,value,j)=>sum+value*w[j],0));const t2=t.reduce((sum,value)=>sum+value*value,0);if(t2<1e-12)break;
+        qLoad=Array(q).fill(0);for(let i=0;i<n;i++)for(let j=0;j<q;j++)qLoad[j]+=Y[i][j]*t[i]/t2;
+        const q2=qLoad.reduce((sum,value)=>sum+value*value,0)||1,next=Y.map(row=>row.reduce((sum,value,j)=>sum+value*qLoad[j],0)/q2);
+        const change=Math.sqrt(next.reduce((sum,value,i)=>sum+(value-u[i])**2,0));u=next;if(change<1e-8)break;
+      }
+      const t2=t.reduce((sum,value)=>sum+value*value,0);if(t2<1e-12)break;
+      const xLoad=Array(p).fill(0);for(let i=0;i<n;i++)for(let j=0;j<p;j++)xLoad[j]+=X[i][j]*t[i]/t2;
+      weights.push(w);xLoadings.push(xLoad);yLoadings.push(qLoad);
+      X=X.map((row,i)=>row.map((value,j)=>value-t[i]*xLoad[j]));Y=Y.map((row,i)=>row.map((value,j)=>value-t[i]*qLoad[j]));
+    }
+    return rawTest.map(row=>{
+      let residual=row.map((value,column)=>value-xMean[column]),prediction=Array(q).fill(0);
+      for(let component=0;component<weights.length;component++){
+        const w=weights[component],score=residual.reduce((sum,value,column)=>sum+value*w[column],0);
+        prediction=prediction.map((value,column)=>value+score*yLoadings[component][column]);
+        residual=residual.map((value,column)=>value-score*xLoadings[component][column]);
+      }
+      return prediction.map((value,column)=>value+yMean[column]);
+    });
+  }
   function showSpectrum(index){
     const detail=state.details?.[index];if(!detail)return;
     const values=[...detail.unknown,...detail.referenceMean],min=Math.min(...values),max=Math.max(...values),span=max-min||1,w=900,h=360,left=88,right=28,top=24,bottom=70,plotW=w-left-right,plotH=h-top-bottom,x=i=>left+plotW*i/Math.max(1,detail.unknown.length-1),y=v=>top+plotH*(max-v)/span,path=series=>series.map((v,i)=>`${i?'L':'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
@@ -39,7 +100,9 @@
     $('compareSpectrumDetail').hidden=false;document.querySelectorAll('.reference-results-table tbody tr').forEach((tr,i)=>tr.classList.toggle('is-selected',i===index));
   }
   function classify(){try{
-    const ref=state.reference,unk=state.unknown,labelCol=$('classColumn').value,classes=[...new Set(ref.rows.map(r=>r[labelCol]))],aligned=alignedMatrices(ref,unk,labelCol),trainRaw=aligned.trainRaw,testRaw=aligned.testRaw,[trainX,testX]=standardize(trainRaw,testRaw),y=ref.rows.map(r=>r[labelCol]),method=$('method').value;let scores;
+    const ref=state.reference,unk=state.unknown,labelCol=$('classColumn').value,y=ref.rows.map(row=>String(row[labelCol]??'').trim());
+    if(y.some(label=>!label))throw Error('Every reference spectrum needs a non-empty class label.');
+    const classes=[...new Set(y)],aligned=alignedMatrices(ref,unk,labelCol),trainRaw=aligned.trainRaw,testRaw=aligned.testRaw,[trainX,testX]=standardize(trainRaw,testRaw),method=$('method').value;let scores;
     if(classes.length===1){scores=testRaw.map(x=>{const a=trainRaw[0],dot=x.reduce((s,v,j)=>s+v*a[j],0),nx=Math.sqrt(x.reduce((s,v)=>s+v*v,0)),na=Math.sqrt(a.reduce((s,v)=>s+v*v,0));return [(nx&&na)?Math.max(-1,Math.min(1,dot/(nx*na))):0];});}
     else if(method==='pls'){if(trainX.length<3)throw Error('PLSR classification needs at least three labeled reference spectra.');scores=pls(trainX.map((x,i)=>({x:[x],label:y[i]})),y,testX.map(x=>({x:[x]})),classes);}
     else {scores=[];for(const x of testX){scores.push(classes.map(c=>{const rows=trainX.filter((_,i)=>y[i]===c),mean=x.map((_,j)=>rows.reduce((s,r)=>s+r[j],0)/rows.length);const cov=mean.map((_,j)=>trainX.reduce((s,r)=>s+(r[j]-mean[j])**2,0)/Math.max(1,trainX.length-1)+1e-6),dot=x.reduce((s,v,j)=>s+v*mean[j]/cov[j],0),a=x.reduce((s,v,j)=>s+v*v/cov[j],0),b=mean.reduce((s,v,j)=>s+v*v/cov[j],0);return dot*dot/Math.max(a*b,1e-12);}));}}
