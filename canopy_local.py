@@ -134,7 +134,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             return
         match = re.fullmatch(r"/api/geospatial/maps/([a-f0-9-]+)/preview", route.path)
         if match:
-            self.map_preview(match.group(1))
+            self.map_preview(match.group(1), parse_qs(route.query))
             return
         match = re.fullmatch(r"/api/geospatial/maps/([a-f0-9-]+)/scene-preview", route.path)
         if match:
@@ -299,16 +299,22 @@ class CanopyHandler(SimpleHTTPRequestHandler):
                 raise ValueError("Choose a Canopy mapping-model JSON file.")
             mapper = load_mapper()
             mapper.validate_model(model)
-            response_index = int(request.get("response_index", 0))
-            if not 0 <= response_index < len(model["response_names"]):
-                raise ValueError("Choose a response contained in the saved model.")
-            output_name = safe_filename(request.get("output_name", "canopy_trait_prediction.tif"), "canopy_trait_prediction.tif")
+            raw_response_indices = request.get("response_indices")
+            if raw_response_indices is None:
+                raw_response_indices = [request.get("response_index", 0)]
+            if not isinstance(raw_response_indices, list) or not raw_response_indices:
+                raise ValueError("Select at least one trait response to map.")
+            response_indices = list(dict.fromkeys(int(value) for value in raw_response_indices))
+            if any(not 0 <= value < len(model["response_names"]) for value in response_indices):
+                raise ValueError("One or more selected traits are not contained in the saved model.")
+            output_name = safe_filename(request.get("output_name", "canopy_trait_predictions.tif"), "canopy_trait_predictions.tif")
             if Path(output_name).suffix.lower() not in {".tif", ".tiff"}:
                 output_name += ".tif"
             job_id = str(uuid.uuid4())
             output_path = WORK_DIR / f"prediction-{job_id}.tif"
             job = {"job_id": job_id, "kind": "mapping", "stage": "queued", "state": "queued", "progress": 0,
-                   "message": "Model and scene metadata validated; waiting for a processing slot.",
+                   "message": f"Model and scene validated for {len(response_indices)} trait layer(s); waiting for a processing slot.",
+                   "response_indices": response_indices,
                    "filename": output_name, "created": time.time()}
             with STATE_LOCK:
                 JOBS[job_id] = job
@@ -326,16 +332,16 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             mapper = load_mapper()
             dataset_name = upload["subdatasets"][subdataset_index - 1] if subdataset_index else None
             model = request["model"]
-            response_index = int(request["response_index"])
+            response_indices = request["response_indices"]
             with STATE_LOCK:
                 JOBS[job_id].update(state="running", stage="predicting_native_grid", progress=0,
-                                    message="Predicting the native-resolution source grid in bounded windows.")
+                                    message=f"Predicting {len(response_indices)} trait layer(s) over the native-resolution scene in bounded windows.")
             def update_progress(done, total):
                 with STATE_LOCK:
                     JOBS[job_id].update(progress=round(done / max(total, 1) * 100),
-                                        message=f"Mapped {done:,} of {total:,} raster windows at full source resolution.")
+                                        message=f"Mapped {done:,} of {total:,} raster windows for {len(response_indices)} trait layer(s) at full source resolution.")
             summary = mapper.predict_to_geotiff(
-                upload["path"], dataset_name, output_path, model, response_index,
+                upload["path"], dataset_name, output_path, model, response_indices,
                 bool(request.get("confirm_band_order")),
                 float(request.get("value_scale", 1.0)), float(request.get("value_offset", 0.0)),
                 update_progress, bool(request.get("allow_partial_spectral_range")),
@@ -344,14 +350,14 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             map_record = {"map_id": map_id, "path": output_path, "source_path": upload["path"],
                           "source_filename": upload["filename"], "source_dataset": dataset_name,
                           "source_indexes": summary["selected_bands_1_based"], "model": model,
-                          "response_index": response_index,
+                          "response_indices": response_indices, "response_index": response_indices[0],
                           "value_scale": float(request.get("value_scale", 1.0)),
                           "value_offset": float(request.get("value_offset", 0.0)),
                           "summary": summary, "filename": safe_filename(request.get("output_name", "canopy_trait_prediction.tif"))}
             with STATE_LOCK:
                 MAPS[map_id] = map_record
                 JOBS[job_id].update(state="complete", stage="complete", progress=100,
-                                    message="Full-resolution prediction is ready. Open the map inspector to explore pixels and ROIs.",
+                                    message=f"Full-resolution {len(response_indices)}-trait GeoTIFF is ready. Open the map inspector to explore trait layers, pixels, and ROIs.",
                                     summary=summary, output_path=output_path,
                                     download_url=f"/api/geospatial/download/{job_id}",
                                     map_url=f"/api/geospatial/maps/{map_id}")
@@ -379,14 +385,18 @@ class CanopyHandler(SimpleHTTPRequestHandler):
                         "preview_url": f"/api/geospatial/maps/{map_id}/preview",
                         "scene_preview_url": f"/api/geospatial/maps/{map_id}/scene-preview"})
 
-    def map_preview(self, map_id: str):
+    def map_preview(self, map_id: str, query: dict):
         with STATE_LOCK:
             record = MAPS.get(map_id)
         if not record or not record["path"].exists():
             self.send_json({"error": "This map session has expired."}, 404)
             return
         try:
-            values, metadata = load_mapper().preview_values(record["path"])
+            response_index = int(query.get("response_index", [record["response_index"]])[0])
+            if response_index not in record.get("response_indices", [record["response_index"]]):
+                raise ValueError("The selected trait layer is not included in this output map.")
+            output_band = record.get("response_indices", [record["response_index"]]).index(response_index) + 1
+            values, metadata = load_mapper().preview_values(record["path"], band_index=output_band)
             payload = values.astype("<f4", copy=False).tobytes()
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
@@ -428,9 +438,14 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             return
         try:
             row, col = int(query.get("row", [""])[0]), int(query.get("col", [""])[0])
+            response_index = int(query.get("response_index", [record["response_index"]])[0])
+            if response_index not in record.get("response_indices", [record["response_index"]]):
+                raise ValueError("The selected trait layer is not included in this output map.")
+            output_band = record.get("response_indices", [record["response_index"]]).index(response_index) + 1
             result = load_mapper().pixel_info(record["path"], record["source_path"],
                 record["source_dataset"], record["source_indexes"], record["model"], row, col,
-                record["value_scale"], record["value_offset"], record["summary"].get("band_plan"))
+                record["value_scale"], record["value_offset"], record["summary"].get("band_plan"),
+                output_band, response_index)
             self.send_json(result)
         except Exception as exc:
             self.send_json({"error": str(exc)}, 400)

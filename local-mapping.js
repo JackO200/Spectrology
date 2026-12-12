@@ -5,7 +5,8 @@
   const ui = {
     service: $('mappingServiceStatus'), model: $('mappingModelFile'), modelStatus: $('mappingModelStatus'),
     scene: $('mappingSceneFile'), sceneStatus: $('mappingSceneStatus'), subdataset: $('mappingSubdataset'),
-    response: $('mappingResponse'), output: $('mappingOutputName'), scale: $('mappingValueScale'),
+    responseOptions: $('mappingResponseOptions'), selectAllTraits: $('selectAllMappingTraits'),
+    clearTraits: $('clearMappingTraits'), output: $('mappingOutputName'), scale: $('mappingValueScale'),
     offset: $('mappingValueOffset'), orderConfirm: $('mappingBandOrderConfirm'),
     partialRange: $('mappingPartialRangeConfirm'), partialRangeLabel: $('mappingPartialRangeLabel'),
     sceneMetadata: $('mappingSceneMetadata'),
@@ -16,6 +17,7 @@
     downloadMap: $('downloadPredictionMap'), downloadMetadata: $('downloadMapMetadata'),
     mapCanvas: $('mappingPreview'), mode: $('mapViewMode'), min: $('mapPreviewMin'), max: $('mapPreviewMax'),
     legendScale: $('mapPreviewLegendScale'), showPrediction: $('showPredictionMap'), showScene: $('showFalseColorScene'),
+    mapResponse: $('mapResponseSelect'),
     valid: $('mapPreviewValid'), drawRoi: $('toggleRoiDraw'), finishRoi: $('finishRoi'), clearRoi: $('clearRoi'),
     pixelStatus: $('mapPixelStatus'), rawMetadata: $('mapRawMetadata'), metadata: $('mapMetadataDetails'),
     spectrumCanvas: $('mapSpectrumPlot'), spectrumTitle: $('inspectedSpectrumTitle'),
@@ -25,8 +27,12 @@
 
   let localReady = false, model = null, modelFileName = '', uploadId = '', sceneInfo = null;
   let previousPartialRangePossible = false;
-  let mapId = '', mapInfo = null, preview = null, previewData = null, scenePreviewData = null, mapDisplayMode = 'prediction';
+  let mapId = '', mapInfo = null, preview = null, previewData = null, scenePreviewData = null, mapDisplayMode = 'prediction', currentMapResponseIndex = 0;
   let drawingRoi = false, roiVertices = [], currentSpectrum = null, resizeObserver = null;
+
+  function selectedResponseIndices() {
+    return [...ui.responseOptions.querySelectorAll('input[type="checkbox"]:checked')].map(input => Number(input.value));
+  }
 
   function setService(message, kind = '') {
     ui.service.textContent = message;
@@ -41,6 +47,7 @@
   }
   function setReadyMessage() {
     let message = 'Load a mapping model and a georeferenced spectral scene.';
+    const selectedResponses = selectedResponseIndices();
     const modelBandCount = model?.spectral?.columns?.length || 0;
     const sceneBandCount = sceneInfo?.bands || 0;
     const modelValues = model?.spectral?.axis_values || [];
@@ -64,6 +71,7 @@
     else if (model && !model.additional_predictors?.length && !uploadId) message = 'Choose a georeferenced spectral scene.';
     else if (uploadId && sceneInfo && !sceneInfo.georeferenced) message = sceneInfo.georeferencing_note || 'This subdataset needs a CRS and affine transform.';
     else if (model?.additional_predictors?.length) message = 'This model includes field-level predictors; export a spectral-only calibration for raster mapping.';
+    else if (model && !selectedResponses.length) message = 'Select at least one trait response to map.';
     else if (model && sceneInfo && hasWavelengthMetadata && !wavelengthMatchPossible && partialRangePossible) message = ui.partialRange.checked
       ? `Shared-range mode selected: ${modelBandIndexes.length.toLocaleString()} of ${modelBandCount.toLocaleString()} calibration bands cover ${sceneRangeNm[0].toFixed(1)}–${sceneRangeNm[1].toFixed(1)} nm. Out-of-range bands will be omitted; validate this reduced-support prediction.`
       : `Calibration range ${Math.min(...modelNm).toFixed(1)}–${Math.max(...modelNm).toFixed(1)} nm exceeds sensor coverage (${sceneRangeNm[0].toFixed(1)}–${sceneRangeNm[1].toFixed(1)} nm). Select the shared-range option to continue without extrapolation.`;
@@ -75,7 +83,7 @@
     ui.orderConfirm.disabled = !bandOrderMatchPossible || wavelengthMatchPossible;
     if (!bandOrderMatchPossible || wavelengthMatchPossible) ui.orderConfirm.checked = false;
     const spectralRangeConfirmed = wavelengthMatchPossible || (partialRangePossible && ui.partialRange.checked);
-    ui.run.disabled = !(localReady && model && uploadId && sceneInfo?.georeferenced && !model.additional_predictors?.length && Number.isFinite(scale) && scale !== 0 && Number.isFinite(offset) && (spectralRangeConfirmed || (bandOrderMatchPossible && ui.orderConfirm.checked)));
+    ui.run.disabled = !(localReady && model && selectedResponses.length && uploadId && sceneInfo?.georeferenced && !model.additional_predictors?.length && Number.isFinite(scale) && scale !== 0 && Number.isFinite(offset) && (spectralRangeConfirmed || (bandOrderMatchPossible && ui.orderConfirm.checked)));
   }
   async function checkService() {
     if (location.protocol === 'file:') {
@@ -146,11 +154,16 @@
       if (parsed.format !== 'canopy-spatial-model' || parsed.version !== 1) throw new Error('Choose a Canopy reusable spatial model JSON.');
       if (!parsed.response_names?.length || !parsed.spectral?.columns?.length || !parsed.coefficients?.length) throw new Error('This model JSON is missing response, spectral band, or coefficient information.');
       model = parsed; modelFileName = file.name; previousPartialRangePossible = false;
-      ui.response.replaceChildren(); parsed.response_names.forEach((name, index) => ui.response.add(new Option(name, String(index))));
-      ui.response.disabled = false;
+      ui.responseOptions.replaceChildren();
+      parsed.response_names.forEach((name, index) => {
+        const label = document.createElement('label'), checkbox = document.createElement('input'), text = document.createElement('span');
+        checkbox.type = 'checkbox'; checkbox.value = String(index); checkbox.checked = index === 0;
+        text.textContent = name; label.append(checkbox, text); ui.responseOptions.append(label);
+      });
+      ui.selectAllTraits.disabled = false; ui.clearTraits.disabled = false;
       ui.modelStatus.textContent = `${parsed.response_names.length} response(s) · ${parsed.spectral.columns.length} spectral bands · ${parsed.selected_components} components · ${parsed.preprocessing} preprocessing · ${file.name}`;
       if (parsed.additional_predictors?.length) ui.modelStatus.textContent += ' · raster mapping unavailable with additional covariates';
-    } catch (error) { model = null; ui.response.disabled = true; ui.modelStatus.textContent = `Could not load model: ${error.message}`; }
+    } catch (error) { model = null; ui.responseOptions.replaceChildren(); ui.selectAllTraits.disabled = true; ui.clearTraits.disabled = true; ui.modelStatus.textContent = `Could not load model: ${error.message}`; }
     setReadyMessage();
   }
   ui.model.addEventListener('change', event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; loadModel(file); });
@@ -178,13 +191,17 @@
   });
   ui.subdataset.addEventListener('change', inspectSubdataset);
   [ui.scale, ui.offset, ui.orderConfirm, ui.partialRange].filter(Boolean).forEach(element => element.addEventListener('input', setReadyMessage));
-  ui.response.addEventListener('change', setReadyMessage);
+  ui.responseOptions.addEventListener('change', setReadyMessage);
+  ui.selectAllTraits.addEventListener('click', () => { ui.responseOptions.querySelectorAll('input[type="checkbox"]').forEach(input => { input.checked = true; }); setReadyMessage(); });
+  ui.clearTraits.addEventListener('click', () => { ui.responseOptions.querySelectorAll('input[type="checkbox"]').forEach(input => { input.checked = false; }); setReadyMessage(); });
 
   async function startMapping() {
+    // All checked model responses are sent together so Rasterio can reuse each
+    // decoded scene window and write one GeoTIFF band per selected trait.
     const request = {
       upload_id: uploadId, subdataset: Number(ui.subdataset.value), model,
-      model_name: modelFileName, response_index: Number(ui.response.value),
-      output_name: ui.output.value || 'canopy_trait_prediction.tif',
+      model_name: modelFileName, response_indices: selectedResponseIndices(),
+      output_name: ui.output.value || 'canopy_trait_predictions.tif',
       confirm_band_order: ui.orderConfirm.checked,
       allow_partial_spectral_range: Boolean(ui.partialRange?.checked),
       value_scale: Number(ui.scale.value), value_offset: Number(ui.offset.value)
@@ -202,7 +219,8 @@
       } while (job.state === 'queued' || job.state === 'running');
       if (job.state !== 'complete') throw new Error(job.error || job.message || 'The local mapping job failed.');
       ui.completeTitle.textContent = job.filename;
-      ui.completeSummary.textContent = `${job.summary.width.toLocaleString()} × ${job.summary.height.toLocaleString()} native pixels · ${job.summary.valid_pixels.toLocaleString()} valid predictions · ${job.summary.band_alignment} · ${job.summary.crs}`;
+      const traitCount = job.summary.responses?.length || 1;
+      ui.completeSummary.textContent = `${traitCount} trait layer${traitCount === 1 ? '' : 's'} · ${job.summary.width.toLocaleString()} × ${job.summary.height.toLocaleString()} native pixels · ${job.summary.band_alignment} · ${job.summary.crs}`;
       ui.open.href = `mapping.html?map=${encodeURIComponent(job.job_id)}#mapInspector`;
       ui.complete.hidden = false; ui.progressBar.style.width = '100%'; ui.progressText.textContent = 'Full-resolution map complete. The original raster grid and georeferencing were retained.';
     } catch (error) { ui.progressText.textContent = `Mapping stopped: ${error.message}`; }
@@ -242,9 +260,10 @@
     ui.showScene.setAttribute('aria-pressed', String(mode === 'scene'));
     if (mode === 'prediction' && previewData) {
       ui.min.textContent = previewData.low.toPrecision(5); ui.max.textContent = previewData.high.toPrecision(5);
-      ui.legendScale.hidden = false; ui.valid.textContent = `${mapInfo.summary.valid_pixels.toLocaleString()} valid predictions`;
-      ui.pixelStatus.textContent = 'Prediction view. Click a pixel or draw a polygon ROI to inspect its source spectrum.';
-      ui.mapCanvas.setAttribute('aria-label', 'Predicted trait map overview. Click a pixel to inspect its spectrum; draw an ROI to summarize an area.');
+      const trait = currentTraitSummary();
+      ui.legendScale.hidden = false; ui.valid.textContent = `${trait.valid_pixels.toLocaleString()} valid predictions`;
+      ui.pixelStatus.textContent = `Prediction view: ${trait.response}. Click a pixel or draw a polygon ROI to inspect its source spectrum.`;
+      ui.mapCanvas.setAttribute('aria-label', `Predicted ${trait.response} map overview. Click a pixel to inspect its spectrum; draw an ROI to summarize an area.`);
       drawPreview(); return;
     }
     if (scenePreviewData) {
@@ -255,6 +274,58 @@
       drawPreview(); return;
     }
     loadScenePreview();
+  }
+  function currentTraitSummary() {
+    return mapInfo?.summary.responses?.find(item => item.model_response_index === currentMapResponseIndex) || mapInfo?.summary;
+  }
+  function renderTraitDetails() {
+    if (!mapInfo) return;
+    const summary = mapInfo.summary, trait = currentTraitSummary();
+    ui.title.textContent = summary.responses?.length > 1 ? `${trait.response} prediction layer` : `Predicted ${trait.response}`;
+    ui.summary.textContent = `${summary.width.toLocaleString()} × ${summary.height.toLocaleString()} pixels · ${summary.crs} · ${summary.band_alignment} · output band ${trait.band || 1}`;
+    ui.metadata.replaceChildren();
+    const details = [
+      ['Source scene', mapInfo.source_filename], ['Trait layer', `${trait.response}${trait.response_unit ? ` (${trait.response_unit})` : ''}`],
+      ['GeoTIFF band', trait.band || 1], ['Native grid', `${summary.width.toLocaleString()} × ${summary.height.toLocaleString()} pixels`], ['Valid predictions', trait.valid_pixels.toLocaleString()],
+      ['Prediction min / mean / max', `${trait.prediction_min.toPrecision(6)} / ${trait.prediction_mean.toPrecision(6)} / ${trait.prediction_max.toPrecision(6)}`],
+      ['CRS', summary.crs], ['Bounds', summary.bounds.map(n => Number(n).toPrecision(7)).join(', ')],
+      ['Signal scaling', `source × ${summary.value_scale} + ${summary.value_offset}`],
+      ['PLSR details', `${mapInfo.model.selected_components} components · ${mapInfo.model.preprocessing} · ${mapInfo.model.training?.samples ?? 'unknown'} calibration samples`]
+    ];
+    details.forEach(([label, text]) => { const block = document.createElement('div'), term = document.createElement('dt'), desc = document.createElement('dd'); term.textContent = label; desc.textContent = String(text); block.append(term, desc); ui.metadata.append(block); });
+    ui.rawMetadata.textContent = JSON.stringify(summary, null, 2);
+  }
+  async function loadTraitLayer() {
+    // The output remains a multiband GeoTIFF; only this bounded overview is
+    // requested when the user changes the inspector's displayed trait.
+    if (!mapInfo) return;
+    mapDisplayMode = 'prediction';
+    ui.showPrediction.classList.add('is-active'); ui.showPrediction.setAttribute('aria-pressed', 'true');
+    ui.showScene.classList.remove('is-active'); ui.showScene.setAttribute('aria-pressed', 'false');
+    const trait = currentTraitSummary();
+    renderTraitDetails();
+    ui.pixelStatus.textContent = `Loading ${trait.response} overview…`;
+    const requestIndex = currentMapResponseIndex;
+    try {
+      const url = `${mapInfo.preview_url}?response_index=${encodeURIComponent(currentMapResponseIndex)}`;
+      const { response } = await api(url), bytes = await response.arrayBuffer();
+      const width = Number(response.headers.get('X-Canopy-width')), height = Number(response.headers.get('X-Canopy-height'));
+      const sourceWidth = Number(response.headers.get('X-Canopy-source-width')), sourceHeight = Number(response.headers.get('X-Canopy-source-height'));
+      const values = new Float32Array(bytes), sorted = [...values].filter(value => Number.isFinite(value) && value !== -9999).sort((a, b) => a - b);
+      if (!sorted.length) throw new Error(`No finite ${trait.response} values could be shown.`);
+      const low = sorted[Math.floor((sorted.length - 1) * .02)], high = sorted[Math.floor((sorted.length - 1) * .98)] || low;
+      const image = new ImageData(width, height);
+      for (let index = 0; index < values.length; index++) {
+        const value = values[index], offset = index * 4;
+        if (!Number.isFinite(value) || value === -9999) { image.data[offset + 3] = 0; continue; }
+        const rgb = color(value, low, high); image.data[offset] = rgb[0]; image.data[offset + 1] = rgb[1]; image.data[offset + 2] = rgb[2]; image.data[offset + 3] = 255;
+      }
+      if (requestIndex !== currentMapResponseIndex) return;
+      previewData = { image, width, height, sourceWidth, sourceHeight, low, high };
+      ui.min.textContent = low.toPrecision(5); ui.max.textContent = high.toPrecision(5); ui.valid.textContent = `${trait.valid_pixels.toLocaleString()} valid predictions`;
+      ui.legendScale.hidden = false; drawPreview();
+      ui.pixelStatus.textContent = `Showing ${trait.response}. Click a pixel to inspect its source spectrum and prediction.`;
+    } catch (error) { if (requestIndex === currentMapResponseIndex) ui.pixelStatus.textContent = `Could not load ${trait.response} preview: ${error.message}`; }
   }
   async function loadScenePreview() {
     if (!mapInfo?.scene_preview_url) { ui.pixelStatus.textContent = 'Original-scene preview is unavailable for this map session.'; setMapDisplay('prediction'); return; }
@@ -282,41 +353,18 @@
     ui.inspector.hidden = false; ui.title.textContent = 'Loading prediction map…'; ui.pixelStatus.textContent = 'Reading overview and map metadata from the local service…';
     try {
       const { value } = await api(`/api/geospatial/maps/${id}`); mapInfo = value;
-      ui.title.textContent = `Predicted ${value.summary.response}`;
-      ui.summary.textContent = `${value.summary.width.toLocaleString()} × ${value.summary.height.toLocaleString()} pixels · CRS ${value.summary.crs} · ${value.summary.band_alignment}`;
+      currentMapResponseIndex = value.summary.response_indices?.[0] ?? 0;
+      const responses = value.summary.responses || [{ response: value.summary.response, response_unit: value.summary.response_unit, band: 1, model_response_index: currentMapResponseIndex, valid_pixels: value.summary.valid_pixels, prediction_min: value.summary.prediction_min, prediction_mean: value.summary.prediction_mean, prediction_max: value.summary.prediction_max }];
+      ui.mapResponse.replaceChildren(...responses.map(trait => new Option(trait.response, String(trait.model_response_index))));
+      ui.mapResponse.value = String(currentMapResponseIndex); ui.mapResponse.disabled = responses.length < 2;
       ui.downloadMap.href = value.download_url; ui.downloadMap.download = value.filename;
-      ui.rawMetadata.textContent = JSON.stringify(value.summary, null, 2);
-      ui.metadata.replaceChildren();
-      const details = [
-        ['Source scene', value.source_filename], ['Response', `${value.summary.response}${value.summary.response_unit ? ` (${value.summary.response_unit})` : ''}`],
-        ['Native grid', `${value.summary.width.toLocaleString()} × ${value.summary.height.toLocaleString()} pixels`], ['Valid predictions', value.summary.valid_pixels.toLocaleString()],
-        ['Prediction min / mean / max', `${value.summary.prediction_min.toPrecision(6)} / ${value.summary.prediction_mean.toPrecision(6)} / ${value.summary.prediction_max.toPrecision(6)}`],
-        ['CRS', value.summary.crs], ['Bounds', value.summary.bounds.map(n => Number(n).toPrecision(7)).join(', ')],
-        ['Signal scaling', `source × ${value.summary.value_scale} + ${value.summary.value_offset}`],
-        ['PLSR details', `${value.model.selected_components} components · ${value.model.preprocessing} · ${value.model.training?.samples ?? 'unknown'} calibration samples`]
-      ];
-      details.forEach(([label, text]) => { const block = document.createElement('div'), term = document.createElement('dt'), desc = document.createElement('dd'); term.textContent = label; desc.textContent = String(text); block.append(term, desc); ui.metadata.append(block); });
-      const { response } = await api(value.preview_url), bytes = await response.arrayBuffer();
-      const width = Number(response.headers.get('X-Canopy-width')), height = Number(response.headers.get('X-Canopy-height'));
-      const sourceWidth = Number(response.headers.get('X-Canopy-source-width')), sourceHeight = Number(response.headers.get('X-Canopy-source-height'));
-      const values = new Float32Array(bytes), sorted = [...values].filter(Number.isFinite).sort((a, b) => a - b);
-      if (!sorted.length) throw new Error('No finite map values could be shown.');
-      const low = sorted[Math.floor((sorted.length - 1) * .02)], high = sorted[Math.floor((sorted.length - 1) * .98)] || low;
-      const image = new ImageData(width, height);
-      for (let index = 0; index < values.length; index++) {
-        const value = values[index], offset = index * 4;
-        if (!Number.isFinite(value) || value === -9999) { image.data[offset + 3] = 0; continue; }
-        const rgb = color(value, low, high); image.data[offset] = rgb[0]; image.data[offset + 1] = rgb[1]; image.data[offset + 2] = rgb[2]; image.data[offset + 3] = 255;
-      }
-      previewData = { image, width, height, sourceWidth, sourceHeight, low, high };
-      ui.min.textContent = low.toPrecision(5); ui.max.textContent = high.toPrecision(5); ui.valid.textContent = `${value.summary.valid_pixels.toLocaleString()} valid source pixels`;
-      ui.legendScale.hidden = false;
-      drawPreview(); ui.pixelStatus.textContent = 'Click a map pixel to inspect its spectrum, or draw a polygon ROI.';
+      renderTraitDetails(); await loadTraitLayer();
       ui.inspector.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (error) { ui.pixelStatus.textContent = `Could not load map inspector: ${error.message}`; }
   }
   ui.showPrediction.addEventListener('click', () => setMapDisplay('prediction'));
   ui.showScene.addEventListener('click', () => setMapDisplay('scene'));
+  ui.mapResponse.addEventListener('change', () => { currentMapResponseIndex = Number(ui.mapResponse.value); loadTraitLayer(); });
   function setSpectrum(data, title, subtitle, standardDeviation = null) {
     if (standardDeviation) data.standard_deviation = standardDeviation;
     currentSpectrum = data; ui.spectrumTitle.textContent = title; ui.spectrumLine.textContent = subtitle; ui.downloadSpectrum.disabled = false;
@@ -348,10 +396,11 @@
   }
   ui.mapCanvas.addEventListener('click', async event => {
     if (!previewData || !mapId) return;
+    const responseIndex = currentMapResponseIndex;
     const [col, row] = pixelAtEvent(event);
     if (drawingRoi) { roiVertices.push([col + .5, row + .5]); ui.finishRoi.disabled = roiVertices.length < 3; ui.clearRoi.disabled = false; drawPreview(); ui.pixelStatus.textContent = `ROI vertex ${roiVertices.length} · pixel column ${col}, row ${row}`; return; }
     ui.pixelStatus.textContent = `Reading spectrum at row ${row}, column ${col}…`;
-    try { const { value } = await api(`/api/geospatial/maps/${mapId}/pixel?row=${row}&col=${col}`); if (value.prediction == null) { ui.pixelStatus.textContent = `NoData at row ${row}, column ${col} · map coordinate ${Number(value.x).toPrecision(7)}, ${Number(value.y).toPrecision(7)} · ${value.crs}`; return; } setSpectrum({ spectrum: value.sampled_spectrum, wavelengths: value.wavelengths, wavelength_unit: value.wavelength_unit }, `Pixel spectrum · row ${row}, column ${col}`, `Predicted ${mapInfo.summary.response}: ${value.prediction.toPrecision(6)} · map coordinate ${Number(value.x).toPrecision(7)}, ${Number(value.y).toPrecision(7)} · ${value.crs}`); }
+    try { const { value } = await api(`/api/geospatial/maps/${mapId}/pixel?row=${row}&col=${col}&response_index=${responseIndex}`); if (responseIndex !== currentMapResponseIndex) return; if (value.prediction == null) { ui.pixelStatus.textContent = `NoData at row ${row}, column ${col} · map coordinate ${Number(value.x).toPrecision(7)}, ${Number(value.y).toPrecision(7)} · ${value.crs}`; return; } setSpectrum({ spectrum: value.sampled_spectrum, wavelengths: value.wavelengths, wavelength_unit: value.wavelength_unit }, `Pixel spectrum · row ${row}, column ${col}`, `Predicted ${value.response}: ${value.prediction.toPrecision(6)} · map coordinate ${Number(value.x).toPrecision(7)}, ${Number(value.y).toPrecision(7)} · ${value.crs}`); }
     catch (error) { ui.pixelStatus.textContent = error.message; }
   });
   ui.drawRoi.addEventListener('click', () => { drawingRoi = !drawingRoi; roiVertices = []; ui.drawRoi.textContent = drawingRoi ? 'Cancel ROI' : 'Draw ROI'; ui.mode.textContent = drawingRoi ? 'ADD ROI VERTICES' : 'CLICK A PIXEL'; ui.finishRoi.disabled = true; ui.clearRoi.disabled = true; ui.pixelStatus.textContent = drawingRoi ? 'Click vertices around the area, then choose Summarize ROI.' : 'Click a map pixel or draw a polygon ROI.'; drawPreview(); });

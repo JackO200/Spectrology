@@ -396,10 +396,10 @@ def _model_arrays(model: dict):
             np.asarray(model["y_mean"], dtype=np.float64))
 
 
-def _predict(matrix: np.ndarray, model: dict, response_index: int,
+def _predict(matrix: np.ndarray, model: dict, response_indices: list[int],
              value_scale: float, value_offset: float,
              model_indexes: list[int] | None = None) -> np.ndarray:
-    """Apply signal scaling, saved per-spectrum preprocessing, and PLSR mapping."""
+    """Apply a saved PLSR model to a pixel block for the requested responses."""
     x = matrix.astype(np.float64, copy=False) * value_scale + value_offset
     mode = model["preprocessing"]
     indexes = np.asarray(model_indexes if model_indexes is not None else range(len(model["x_mean"])), dtype=np.intp)
@@ -417,49 +417,60 @@ def _predict(matrix: np.ndarray, model: dict, response_index: int,
         norms[norms < 1e-12] = 1.0
         x = x / norms
     _, x_mean, coefficients, y_mean = _model_arrays(model)
-    return ((x - x_mean[indexes]) @ coefficients[indexes, :] + y_mean)[:, response_index]
+    selected_coefficients = coefficients[np.ix_(indexes, response_indices)]
+    return (x - x_mean[indexes]) @ selected_coefficients + y_mean[response_indices]
 
 
 def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path: Path,
-                       model: dict, response_index: int, confirm_order: bool,
+                       model: dict, response_indices: list[int], confirm_order: bool,
                        value_scale: float = 1.0, value_offset: float = 0.0,
                        progress_callback=None, allow_partial_range: bool = False) -> dict:
-    """Predict every valid source pixel at native dimensions, one bounded window at a time."""
+    """Map one or more traits in one source pass, writing a multiband GeoTIFF."""
     validate_model(model)
     if not math.isfinite(value_scale) or value_scale == 0 or not math.isfinite(value_offset):
         raise ValueError("Raster signal scale must be finite and nonzero; offset must be finite.")
-    if not 0 <= response_index < len(model["response_names"]):
-        raise ValueError("The selected response is not present in this saved model.")
+    response_indices = list(dict.fromkeys(int(index) for index in response_indices))
+    if not response_indices or any(not 0 <= index < len(model["response_names"]) for index in response_indices):
+        raise ValueError("Select one or more responses present in the saved model.")
     with open_raster_source(source_path, dataset_name) as source:
         metadata = inspect_source(source, source_path)
         if not metadata["georeferenced"]:
             raise ValueError(metadata["georeferencing_note"])
         band_plan, alignment, source_wavelengths = align_bands(source, model, confirm_order, allow_partial_range)
         free_bytes = __import__("shutil").disk_usage(output_path.parent).free
-        estimated = source.width * source.height * 4
+        estimated = source.width * source.height * 4 * len(response_indices)
         if estimated > max(0, free_bytes - min(512 * 1024 * 1024, free_bytes // 10)):
-            raise ValueError(f"The output may need about {estimated / 1e9:.2f} GB of uncompressed space; free disk space is insufficient.")
+            raise ValueError(f"The selected trait layers may need about {estimated / 1e9:.2f} GB of uncompressed space; free disk space is insufficient.")
         profile = {
             "driver": "GTiff", "width": source.width, "height": source.height,
-            "count": 1, "dtype": "float32", "crs": metadata["crs"],
+            "count": len(response_indices), "dtype": "float32", "crs": metadata["crs"],
             "transform": Affine(*metadata["transform"]), "nodata": -9999.0,
             "tiled": True, "blockxsize": 256, "blockysize": 256,
             "compress": "deflate", "predictor": 3, "BIGTIFF": "IF_SAFER",
         }
-        response_name = model["response_names"][response_index]
-        prediction_min, prediction_max, prediction_sum, valid_count = math.inf, -math.inf, 0.0, 0
+        response_names = [model["response_names"][index] for index in response_indices]
+        response_min = np.full(len(response_indices), math.inf, dtype=np.float64)
+        response_max = np.full(len(response_indices), -math.inf, dtype=np.float64)
+        response_sum = np.zeros(len(response_indices), dtype=np.float64)
+        response_counts = np.zeros(len(response_indices), dtype=np.int64)
         tile_width = min(256, source.width)
-        # Bound decoded/interpolated spectral arrays by number of values, not
-        # just pixels; high-band cubes otherwise make each window too large.
-        tile_height = max(1, min(128, 1_500_000 // (tile_width * max(source.count, len(model["spectral"]["columns"])))) )
+        # Bound decoded/interpolated spectral values as well as the output
+        # response matrix, independently of full-scene dimensions.
+        tile_height = max(1, min(128, 1_500_000 // (tile_width * max(source.count, len(model["spectral"]["columns"]), len(response_indices)))))
         total = math.ceil(source.width / tile_width) * math.ceil(source.height / tile_height)
         completed = 0
         with rasterio.open(output_path, "w", **profile) as destination:
-            destination.set_band_description(1, f"Predicted {response_name}")
+            for output_band, response_name in enumerate(response_names, start=1):
+                destination.set_band_description(output_band, f"Predicted {response_name}")
+                destination.update_tags(output_band, CANOPY_RESPONSE=response_name,
+                                         CANOPY_RESPONSE_INDEX=str(response_indices[output_band - 1]),
+                                         CANOPY_RESPONSE_UNIT=str(model.get("response_units", {}).get(response_name) or ""))
             destination.update_tags(**{
-                "CANOPY_PRODUCT": "PLSR trait prediction",
+                "CANOPY_PRODUCT": "PLSR trait predictions",
                 "CANOPY_MODEL_FILE": str(model.get("model_name", "Canopy spatial model")),
-                "CANOPY_RESPONSE": str(response_name),
+                "CANOPY_RESPONSE": response_names[0],
+                "CANOPY_RESPONSES": " | ".join(response_names),
+                "CANOPY_RESPONSE_COUNT": str(len(response_indices)),
                 "CANOPY_PREPROCESSING": str(model["preprocessing"]),
                 "CANOPY_BAND_ALIGNMENT": alignment,
                 "CANOPY_MODEL_BANDS_USED": str(len(band_plan.get("model_indexes", range(len(model["spectral"]["columns"]))))),
@@ -479,23 +490,25 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
                     invalid = ~np.isfinite(matrix).all(axis=1)
                     if source.nodata is not None:
                         invalid |= (matrix == source.nodata).any(axis=1)
-                    prediction = np.full(matrix.shape[0], -9999.0, dtype=np.float32)
+                    predictions = np.full((matrix.shape[0], len(response_indices)), -9999.0, dtype=np.float32)
                     valid = ~invalid
                     if valid.any():
                         aligned = _apply_band_plan(matrix[valid], band_plan)
-                        values = _predict(aligned, model, response_index, value_scale, value_offset,
+                        values = _predict(aligned, model, response_indices, value_scale, value_offset,
                                           band_plan.get("model_indexes"))
-                        finite = np.isfinite(values)
                         valid_positions = np.flatnonzero(valid)
-                        prediction[valid_positions[~finite]] = -9999.0
-                        prediction[valid_positions[finite]] = values[finite].astype(np.float32)
-                        finite_values = values[finite]
-                        if finite_values.size:
-                            prediction_min = min(prediction_min, float(finite_values.min()))
-                            prediction_max = max(prediction_max, float(finite_values.max()))
-                            prediction_sum += float(finite_values.sum(dtype=np.float64))
-                            valid_count += int(finite_values.size)
-                    destination.write(prediction.reshape(rows, cols), 1, window=window)
+                        for response_offset in range(len(response_indices)):
+                            finite = np.isfinite(values[:, response_offset])
+                            if not finite.any():
+                                continue
+                            finite_values = values[finite, response_offset]
+                            predictions[valid_positions[finite], response_offset] = finite_values.astype(np.float32)
+                            response_min[response_offset] = min(response_min[response_offset], float(finite_values.min()))
+                            response_max[response_offset] = max(response_max[response_offset], float(finite_values.max()))
+                            response_sum[response_offset] += float(finite_values.sum(dtype=np.float64))
+                            response_counts[response_offset] += int(finite_values.size)
+                    for response_offset in range(len(response_indices)):
+                        destination.write(predictions[:, response_offset].reshape(rows, cols), response_offset + 1, window=window)
                     completed += 1
                     if progress_callback:
                         progress_callback(completed, total)
@@ -503,39 +516,56 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
             if factors:
                 destination.build_overviews(factors, Resampling.average)
                 destination.update_tags(ns="rio_overview", resampling="average")
-        if not valid_count:
+        if not response_counts.all():
             output_path.unlink(missing_ok=True)
-            raise ValueError("No finite pixels could be predicted. Check raster nodata and signal scaling.")
+            missing = [response_names[index] for index, count in enumerate(response_counts) if not count]
+            raise ValueError(f"No finite pixels could be predicted for: {', '.join(missing)}. Check raster nodata and signal scaling.")
+        response_summaries = [{"response": name,
+                               "response_unit": model.get("response_units", {}).get(name),
+                               "band": offset + 1, "model_response_index": model_index,
+                               "valid_pixels": int(response_counts[offset]),
+                               "prediction_min": float(response_min[offset]),
+                               "prediction_max": float(response_max[offset]),
+                               "prediction_mean": float(response_sum[offset] / response_counts[offset])}
+                              for offset, (name, model_index) in enumerate(zip(response_names, response_indices))]
+        primary = response_summaries[0]
+        model_axis = model["spectral"]["axis_values"]
+        used_model_indexes = band_plan.get("model_indexes", range(len(model_axis)))
         return {
-            "width": source.width, "height": source.height, "bands": 1,
+            "width": source.width, "height": source.height, "bands": len(response_indices),
             "source_bands": source.count, "selected_bands_1_based": band_plan["read_indexes"],
-            "target_bands": len(band_plan.get("model_indexes", model["spectral"]["columns"])),
-            "model_bands_omitted": len(model["spectral"]["columns"]) - len(band_plan.get("model_indexes", model["spectral"]["columns"])),
+            "responses": response_summaries,
+            "target_bands": len(used_model_indexes),
+            "model_bands_omitted": len(model_axis) - len(used_model_indexes),
             "band_plan": band_plan,
             "crs": metadata["crs"], "bounds": metadata["bounds"],
             "transform": metadata["transform"], "nodata": -9999.0,
-            "wavelengths": model["spectral"]["axis_values"],
+            "wavelengths": [model_axis[index] for index in used_model_indexes],
             "wavelength_unit": model["spectral"]["axis_unit"],
             "source_wavelengths": source_wavelengths, "source_wavelength_unit": metadata["wavelength_unit"],
-            "band_alignment": alignment, "response": response_name,
-            "response_unit": model.get("response_units", {}).get(response_name),
+            "band_alignment": alignment, "response": primary["response"],
+            "response_unit": primary["response_unit"], "response_indices": response_indices,
             "preprocessing": model["preprocessing"], "value_scale": value_scale,
-            "value_offset": value_offset, "valid_pixels": valid_count,
-            "prediction_min": prediction_min, "prediction_max": prediction_max,
-            "prediction_mean": prediction_sum / valid_count,
+            "value_offset": value_offset, "valid_pixels": primary["valid_pixels"],
+            "prediction_min": primary["prediction_min"], "prediction_max": primary["prediction_max"],
+            "prediction_mean": primary["prediction_mean"],
             "source_metadata": metadata,
         }
 
 
-def preview_values(map_path: Path, max_width: int = 1200, max_height: int = 800) -> tuple[np.ndarray, dict]:
-    """Read a small float overview for in-browser rendering, never the full map."""
+def preview_values(map_path: Path, max_width: int = 1200, max_height: int = 800,
+                   band_index: int = 1) -> tuple[np.ndarray, dict]:
+    """Read one selected output-trait overview, never the full prediction map."""
     with rasterio.open(map_path) as source:
+        if not 1 <= band_index <= source.count:
+            raise ValueError("The requested prediction trait band is not present in this GeoTIFF.")
         scale = min(1.0, max_width / source.width, max_height / source.height)
         width, height = max(1, round(source.width * scale)), max(1, round(source.height * scale))
-        values = source.read(1, out_shape=(height, width), resampling=Resampling.average).astype(np.float32)
+        values = source.read(band_index, out_shape=(height, width), resampling=Resampling.average).astype(np.float32)
         metadata = {"width": width, "height": height, "source_width": source.width,
                     "source_height": source.height, "bounds": list(source.bounds),
-                    "crs": str(source.crs), "nodata": source.nodata}
+                    "crs": str(source.crs), "nodata": source.nodata,
+                    "band_index": band_index, "band_name": source.descriptions[band_index - 1]}
     return values, metadata
 
 
@@ -611,7 +641,8 @@ def preview_scene(source_path: Path, dataset_name: str | None,
 
 def pixel_info(map_path: Path, source_path: Path, source_name: str | None,
                source_indexes: list[int], model: dict, row: int, col: int,
-               value_scale: float, value_offset: float, band_plan: dict | None = None) -> dict:
+               value_scale: float, value_offset: float, band_plan: dict | None = None,
+               output_band: int = 1, response_index: int = 0) -> dict:
     """Read one predicted map value and its aligned raw/calibration-scaled spectrum."""
     with rasterio.open(map_path) as output, open_raster_source(source_path, source_name) as source:
         if not (0 <= row < source.height and 0 <= col < source.width):
@@ -620,7 +651,9 @@ def pixel_info(map_path: Path, source_path: Path, source_name: str | None,
         valid_spectrum = np.isfinite(spectrum).all() and (source.nodata is None or not np.any(spectrum == source.nodata))
         if band_plan:
             spectrum = _apply_band_plan(spectrum.reshape(1, -1), band_plan)[0]
-        prediction = float(output.read(1, window=Window(col, row, 1, 1))[0, 0])
+        if not 1 <= output_band <= output.count:
+            raise ValueError("The requested prediction trait band is not present in this GeoTIFF.")
+        prediction = float(output.read(output_band, window=Window(col, row, 1, 1))[0, 0])
         x, y = rasterio.transform.xy(output.transform, row, col, offset="center")
         tags = source.tags()
         valid_spectrum = valid_spectrum and np.isfinite(spectrum).all()
@@ -628,6 +661,7 @@ def pixel_info(map_path: Path, source_path: Path, source_name: str | None,
                 "crs": str(output.crs), "sampled_spectrum": (spectrum * value_scale + value_offset).tolist() if valid_spectrum else [None] * len(spectrum),
                 "wavelengths": band_plan["target_wavelengths"] if band_plan else model["spectral"]["axis_values"],
                 "wavelength_unit": model["spectral"]["axis_unit"],
+                "response": model["response_names"][response_index],
                 "prediction": prediction if math.isfinite(prediction) and prediction != output.nodata else None,
                 "source_metadata": tags}
 
