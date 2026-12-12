@@ -586,3 +586,87 @@ body.secondary-page .try-lookup-controls input,body.secondary-page .try-lookup-c
 body.secondary-page .map-metadata-details dd,body.secondary-page .map-metadata-card details,
 body.secondary-page .mapping-file-card small,body.secondary-page .mapping-options-grid small,
 body.secondary-page .spectrum-metadata-line{font-size:13px;line-height:1.55}
+
+/* Local raster pages use the same comfortable body scale as the browser workbench. */
+body.secondary-page.mapping-page .mapping-service-banner,
+body.secondary-page.mapping-page .mapping-complete p,
+body.secondary-page.mapping-page .map-preview-legend,
+body.secondary-page.mapping-page .map-preview-legend span:last-child,
+body.secondary-page.mapping-page .map-metadata-details dd,
+body.secondary-page.mapping-page .map-metadata-card details,
+body.secondary-page.mapping-page .map-metadata-card pre,
+body.secondary-page.mapping-page .mapping-file-card small,
+body.secondary-page.mapping-page .mapping-options-grid small,
+body.secondary-page.mapping-page .spectrum-metadata-line{font-size:14px;line-height:1.6}
+body.secondary-page.processing-page .local-job-state,
+body.secondary-page.processing-page .local-bounds-fields>span,
+body.secondary-page.processing-page .local-raster-metadata dt{font-size:12px}
+body.secondary-page.processing-page .local-raster-metadata dd,
+body.secondary-page.processing-page .local-file-input small,
+body.secondary-page.processing-page .local-job-progress p{font-size:14px;line-height:1.55}
+
+/* Raise dark-mode contrast for local controls, metadata cards, and plot labels. */
+html[data-theme="dark"] body.mapping-page .mapping-hero-card>p,
+html[data-theme="dark"] body.mapping-page .mapping-file-card small,
+html[data-theme="dark"] body.mapping-page .mapping-options-grid small,
+html[data-theme="dark"] body.mapping-page .map-preview-legend,
+html[data-theme="dark"] body.mapping-page .map-interaction-tools [role="status"],
+html[data-theme="dark"] body.mapping-page .map-inspector-actions>p,
+html[data-theme="dark"] body.mapping-page .spectrum-metadata-line{color:#d0ddd1}
+html[data-theme="dark"] body.mapping-page .mapping-file-card,
+html[data-theme="dark"] body.mapping-page .mapping-options-grid input,
+html[data-theme="dark"] body.mapping-page .mapping-options-grid select,
+html[data-theme="dark"] body.mapping-page .map-display-card,
+html[data-theme="dark"] body.mapping-page .map-metadata-card,
+html[data-theme="dark"] body.mapping-page .map-spectrum-card{border-color:#536557}
+html[data-theme="dark"] body.mapping-page .map-canvas-wrap{background:#26372c;border:1px solid #536557}
+html[data-theme="dark"] body.processing-page .local-form-grid>label,
+html[data-theme="dark"] body.processing-page .local-bounds-fields>label,
+html[data-theme="dark"] body.processing-page .local-bounds-fields>span,
+html[data-theme="dark"] body.processing-page .local-file-input small,
+html[data-theme="dark"] body.processing-page .local-privacy-note{color:#d0ddd1}
+html[data-theme="dark"] body.processing-page .local-form-grid input,
+html[data-theme="dark"] body.processing-page .local-form-grid select,
+html[data-theme="dark"] body.processing-page .local-bounds-fields input{border-color:#536557;color:#edf4ee}
+html[data-theme="dark"] body.processing-page .local-raster-metadata,
+html[data-theme="dark"] body.processing-page .local-job-result{border-color:#536557}
+/* Stronger separation and chart ink throughout the dark theme. */
+html[data-theme="dark"] .upload-card,
+html[data-theme="dark"] .settings-card,
+html[data-theme="dark"] .chart-card,
+html[data-theme="dark"] .interpret-card,
+html[data-theme="dark"] .aside-card,
+html[data-theme="dark"] .run-record,
+html[data-theme="dark"] .practice-section,
+html[data-theme="dark"] .example-note,
+html[data-theme="dark"] .processing-section,
+html[data-theme="dark"] .processing-reading,
+html[data-theme="dark"] .processing-card,
+html[data-theme="dark"] .scene-info-card,
+html[data-theme="dark"] .scene-spectrum-card,
+html[data-theme="dark"] .spatial-upload-card,
+html[data-theme="dark"] .spatial-result{border-color:#4a5d4e}
+html[data-theme="dark"] .field-hint,
+html[data-theme="dark"] .file-meta,
+html[data-theme="dark"] .card-top p,
+html[data-theme="dark"] .method-foot,
+html[data-theme="dark"] .sidebar-meta,
+html[data-theme="dark"] .chart-caption,
+html[data-theme="dark"] .chart-caption span,
+html[data-theme="dark"] .scene-spectrum-note{color:#c3d0c5}
+html[data-theme="dark"] svg text{fill:#d5e0d7!important}
+html[data-theme="dark"] svg line[stroke="#68786e"],
+html[data-theme="dark"] svg line[stroke="#78877b"],
+html[data-theme="dark"] svg line[stroke="#bdc8bd"]{stroke:#718575!important}
+html[data-theme="dark"] .plot-area,
+html[data-theme="dark"] .loading-plot,
+html[data-theme="dark"] .correlation-table-scroll,
+html[data-theme="dark"] .prediction-matrix-scroll{scrollbar-color:#718575 #26332a}
+html[data-theme="dark"] .plot-area::-webkit-scrollbar-thumb,
+html[data-theme="dark"] .loading-plot::-webkit-scrollbar-thumb,
+html[data-theme="dark"] .correlation-table-scroll::-webkit-scrollbar-thumb,
+html[data-theme="dark"] .prediction-matrix-scroll::-webkit-scrollbar-thumb{background:#718575;border-color:#26332a}
+html[data-theme="dark"] .plot-area::-webkit-scrollbar-track,
+html[data-theme="dark"] .loading-plot::-webkit-scrollbar-track,
+html[data-theme="dark"] .correlation-table-scroll::-webkit-scrollbar-track,
+html[data-theme="dark"] .prediction-matrix-scroll::-webkit-scrollbar-track{background:#26332a}

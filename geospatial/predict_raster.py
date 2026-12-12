@@ -1,9 +1,10 @@
 """Apply a saved Canopy PLSR calibration to a full-resolution raster by windows.
 
 The output GeoTIFF retains the source raster's affine grid and CRS and contains
-one Float32 predicted-trait band. Only a bounded number of pixels and spectral
-bands are held in memory at once. This module does not warp or resample imagery;
-the selected source dataset must already have a usable affine georeference.
+one Float32 predicted-trait band. Tanager orthorectified HDF-EOS5 products can
+provide that grid through their embedded metadata when GDAL omits it. Only a
+bounded number of pixels and spectral bands are held in memory at once. This
+module does not warp or resample imagery; swaths still need orthorectification.
 """
 
 from __future__ import annotations
@@ -15,7 +16,9 @@ from pathlib import Path
 
 import numpy as np
 import rasterio
+from rasterio.crs import CRS
 from rasterio.enums import Resampling
+from rasterio.transform import Affine, array_bounds
 from rasterio.windows import Window
 
 
@@ -138,22 +141,90 @@ def validate_model(model: dict) -> None:
         raise ValueError("The saved model uses an unsupported spectral preprocessing method.")
 
 
-def inspect_source(source) -> dict:
+def _tanager_ortho_georeferencing(source, source_path: Path | str | None) -> dict | None:
+    """Recover an orthorectified Tanager HDF-EOS5 grid GDAL may not expose.
+
+    Tanager ortho products store their grid dimensions and projected corner
+    coordinates in StructMetadata.0, with the EPSG code on the HYP grid.
+    Swath/Basic products are intentionally not handled as affine grids.
+    """
+    if not source_path or Path(str(source_path).split(":", 1)[0]).suffix.lower() not in {".h5", ".hdf5"}:
+        return None
+    try:
+        import h5py
+    except ImportError:
+        return None
+    try:
+        with h5py.File(source_path, "r") as container:
+            struct = container["HDFEOS INFORMATION/StructMetadata.0"][()]
+            if isinstance(struct, bytes):
+                struct = struct.decode("utf-8", errors="replace")
+            elif isinstance(struct, np.ndarray) and struct.dtype.kind == "S":
+                struct = b"".join(struct.reshape(-1).tolist()).decode("utf-8", errors="replace")
+            elif isinstance(struct, np.ndarray) and struct.dtype.kind == "U":
+                struct = "".join(struct.reshape(-1).tolist())
+            elif isinstance(struct, np.ndarray) and struct.dtype.kind in {"u", "i"}:
+                struct = bytes(struct.reshape(-1).astype(np.uint8)).decode("utf-8", errors="replace")
+            else:
+                struct = str(struct)
+            grid_match = re.search(r"GROUP=GRID_1(.*?)END_GROUP=GRID_1", struct, re.S)
+            if not grid_match or not re.search(r'GridName\s*=\s*"HYP"', grid_match.group(1)):
+                return None
+            grid = grid_match.group(1)
+            def number(name):
+                match = re.search(rf"{name}\s*=\s*\(?\s*([-+0-9.eE]+)", grid)
+                return float(match.group(1)) if match else None
+            xdim, ydim = number("XDim"), number("YDim")
+            # Read both coordinates from the corner tuples.
+            corners = re.search(r"UpperLeftPointMtrs\s*=\s*\(\s*([-+0-9.eE]+)\s*,\s*([-+0-9.eE]+)\s*\)", grid)
+            lower = re.search(r"LowerRightMtrs\s*=\s*\(\s*([-+0-9.eE]+)\s*,\s*([-+0-9.eE]+)\s*\)", grid)
+            if not (corners and lower and xdim and ydim):
+                return None
+            ulx, uly = map(float, corners.groups())
+            lrx, lry = map(float, lower.groups())
+            if int(xdim) != source.width or int(ydim) != source.height:
+                return None
+            grid_group = container.get("HDFEOS/GRIDS/HYP")
+            epsg_value = grid_group.attrs.get("epsg_code") if grid_group is not None else None
+            if epsg_value is None:
+                return None
+            epsg_value = np.asarray(epsg_value).reshape(-1)[0]
+            if isinstance(epsg_value, bytes):
+                epsg_value = epsg_value.decode("ascii", errors="ignore")
+            epsg = int(epsg_value)
+            if epsg <= 0:
+                return None
+            pixel_x, pixel_y = (lrx - ulx) / source.width, (lry - uly) / source.height
+            transform = Affine(pixel_x, 0, ulx, 0, pixel_y, uly)
+            if "CENTER" in grid.upper():
+                transform = Affine(pixel_x, 0, ulx - pixel_x / 2, 0, pixel_y, uly - pixel_y / 2)
+            return {"crs": CRS.from_epsg(epsg), "transform": transform,
+                    "source": "Tanager HDF-EOS5 ortho grid metadata"}
+    except (OSError, KeyError, TypeError, ValueError, OverflowError):
+        return None
+
+
+def inspect_source(source, source_path: Path | str | None = None) -> dict:
     """Return geospatial and spectral metadata without reading image values."""
     wavelengths, wavelength_unit = wavelengths_from_dataset(source)
-    crs = str(source.crs) if source.crs else None
-    transform = list(source.transform)[:6]
-    affine_valid = source.crs is not None and source.transform is not None and not source.transform.is_identity
+    crs_obj, transform_obj = source.crs, source.transform
+    georef_source = "Raster dataset" if crs_obj and not transform_obj.is_identity else None
+    if not crs_obj or transform_obj.is_identity:
+        recovered = _tanager_ortho_georeferencing(source, source_path)
+        if recovered:
+            crs_obj, transform_obj, georef_source = recovered["crs"], recovered["transform"], recovered["source"]
+    affine_valid = crs_obj is not None and transform_obj is not None and not transform_obj.is_identity
+    bounds = list(array_bounds(source.height, source.width, transform_obj)) if affine_valid else list(source.bounds)
     gcps, gcps_crs = source.gcps
     return {
         "width": source.width, "height": source.height, "bands": source.count,
-        "crs": crs, "bounds": list(source.bounds), "transform": transform,
+        "crs": str(crs_obj) if crs_obj else None, "bounds": bounds, "transform": list(transform_obj)[:6],
         "dtype": list(source.dtypes), "nodata": source.nodata,
         "descriptions": list(source.descriptions), "tags": source.tags(),
         "wavelengths": wavelengths, "wavelength_unit": wavelength_unit,
-        "georeferenced": bool(affine_valid), "gcp_count": len(gcps),
+        "georeferenced": bool(affine_valid), "georeferencing_source": georef_source, "gcp_count": len(gcps),
         "gcp_crs": str(gcps_crs) if gcps_crs else None,
-        "georeferencing_note": None if affine_valid else "A CRS plus affine transform is required for full-resolution GeoTIFF mapping. GCP/RPC-only and geolocation-array scenes must first be orthorectified to a georeferenced raster.",
+        "georeferencing_note": None if affine_valid else "A CRS plus affine transform is required. Tanager ortho HDF-EOS5 grids are read from internal metadata; swath/Basic HDF5 scenes must first be orthorectified.",
     }
 
 
@@ -197,7 +268,7 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
         raise ValueError("The selected response is not present in this saved model.")
     target = dataset_name or source_path
     with rasterio.open(target) as source:
-        metadata = inspect_source(source)
+        metadata = inspect_source(source, source_path)
         if not metadata["georeferenced"]:
             raise ValueError(metadata["georeferencing_note"])
         indexes, alignment, source_wavelengths = align_bands(source, model, confirm_order)
@@ -207,8 +278,8 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
             raise ValueError(f"The output may need about {estimated / 1e9:.2f} GB of uncompressed space; free disk space is insufficient.")
         profile = {
             "driver": "GTiff", "width": source.width, "height": source.height,
-            "count": 1, "dtype": "float32", "crs": source.crs,
-            "transform": source.transform, "nodata": -9999.0,
+            "count": 1, "dtype": "float32", "crs": metadata["crs"],
+            "transform": Affine(*metadata["transform"]), "nodata": -9999.0,
             "tiled": True, "blockxsize": 256, "blockysize": 256,
             "compress": "deflate", "predictor": 3, "BIGTIFF": "IF_SAFER",
         }
@@ -269,8 +340,8 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
         return {
             "width": source.width, "height": source.height, "bands": 1,
             "source_bands": source.count, "selected_bands_1_based": indexes,
-            "crs": str(source.crs), "bounds": list(source.bounds),
-            "transform": list(source.transform)[:6], "nodata": -9999.0,
+            "crs": metadata["crs"], "bounds": metadata["bounds"],
+            "transform": metadata["transform"], "nodata": -9999.0,
             "wavelengths": model["spectral"]["axis_values"],
             "wavelength_unit": model["spectral"]["axis_unit"],
             "source_wavelengths": source_wavelengths, "source_wavelength_unit": metadata["wavelength_unit"],
@@ -305,11 +376,11 @@ def pixel_info(map_path: Path, source_path: Path, source_name: str | None,
             raise ValueError("Pixel coordinates are outside this raster.")
         spectrum = source.read(source_indexes, window=Window(col, row, 1, 1), masked=False)[:, 0, 0].astype(float)
         prediction = float(output.read(1, window=Window(col, row, 1, 1))[0, 0])
-        x, y = rasterio.transform.xy(source.transform, row, col, offset="center")
+        x, y = rasterio.transform.xy(output.transform, row, col, offset="center")
         tags = source.tags()
         valid_spectrum = np.isfinite(spectrum).all() and (source.nodata is None or not np.any(spectrum == source.nodata))
         return {"row": row, "column": col, "x": x, "y": y,
-                "crs": str(source.crs), "sampled_spectrum": (spectrum * value_scale + value_offset).tolist() if valid_spectrum else [None] * len(spectrum),
+                "crs": str(output.crs), "sampled_spectrum": (spectrum * value_scale + value_offset).tolist() if valid_spectrum else [None] * len(spectrum),
                 "wavelengths": model["spectral"]["axis_values"],
                 "wavelength_unit": model["spectral"]["axis_unit"],
                 "prediction": prediction if math.isfinite(prediction) and prediction != output.nodata else None,

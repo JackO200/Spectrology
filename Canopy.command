@@ -16,7 +16,7 @@ fi
 if [ ! -x .venv/bin/python ]; then
   "$PYTHON_BIN" -m venv .venv
 fi
-if ! .venv/bin/python -c 'import rasterio' >/dev/null 2>&1; then
+if ! .venv/bin/python -c 'import rasterio, h5py' >/dev/null 2>&1; then
   echo "Installing Canopy's optional Rasterio runtime into the local .venv…"
   .venv/bin/python -m pip install --upgrade pip
   .venv/bin/python -m pip install -r geospatial/requirements.txt

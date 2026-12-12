@@ -23,8 +23,10 @@ python -m pip install -r geospatial/requirements.txt
 ```
 
 Rasterio depends on GDAL. If pip cannot find a compatible wheel for your
-platform, use conda-forge (`conda install -c conda-forge rasterio`) or the
-installation instructions for your operating system.
+platform, use conda-forge (`conda install -c conda-forge rasterio h5py`) or the
+installation instructions for your operating system. `h5py` lets the mapper
+read Tanager's internal HDF-EOS5 grid metadata when GDAL does not expose its
+CRS or affine transform.
 
 ## Find and inspect HDF5 raster subdatasets
 
@@ -101,7 +103,11 @@ pixel or ROI spectra from disk. It exports the full GeoTIFF, map metadata, and
 spectrum CSV. Source and output files are temporary and deleted when the local
 service exits; download the map before closing the launcher.
 
-The source must already have a CRS and affine transform. Raw swaths with only
+Most sources must already have a CRS and affine transform. Orthorectified
+Tanager HDF-EOS5 scenes are an exception: Canopy reads their `HYP` grid's EPSG
+code and corner coordinates from `HDFEOS INFORMATION/StructMetadata.0` and
+applies that native grid to the prediction output if GDAL omits it. Install the
+optional `h5py` dependency for this fallback. Raw swaths with only
 GCP/RPC/geolocation arrays, unsupported GDAL drivers, and multi-file ENVI
 scenes must first be orthorectified or converted with an appropriate
 sensor-aware workflow. This tool does not calibrate raw digital numbers, apply

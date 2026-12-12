@@ -24,7 +24,7 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-.venv\Scripts\python.exe -c "import rasterio" >nul 2>nul
+.venv\Scripts\python.exe -c "import rasterio, h5py" >nul 2>nul
 if errorlevel 1 (
   echo Installing Canopy's optional Rasterio runtime into the local .venv...
   .venv\Scripts\python.exe -m pip install --upgrade pip

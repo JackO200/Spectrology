@@ -204,7 +204,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             try:
                 with rasterio_open_root(path) as root:
                     subdatasets = list(root.subdatasets)
-                    root_info = raster_dataset_info(root)
+                    root_info = raster_dataset_info(root, path)
             except Exception:
                 subdatasets, root_info = [], None
             with STATE_LOCK:
@@ -232,7 +232,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
                 raise ValueError(f"Choose a subdataset from 1 to {len(upload['subdatasets'])}, or 0 for the root raster.")
             target = upload["subdatasets"][index - 1] if index else upload["path"]
             with rasterio.open(target) as src:
-                info = raster_dataset_info(src)
+                info = raster_dataset_info(src, upload["path"])
             self.send_json({"upload_id": upload_id, "filename": upload["filename"],
                             "subdataset": index, "metadata": info})
         except Exception as exc:
@@ -406,6 +406,8 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             result = load_mapper().roi_spectrum(record["source_path"], record["source_dataset"],
                 record["source_indexes"], request.get("vertices", []),
                 record["value_scale"], record["value_offset"])
+            result["source_metadata"].update({"crs": record["summary"]["crs"],
+                                               "bounds": record["summary"]["bounds"]})
             result.update({"wavelengths": record["model"]["spectral"]["axis_values"],
                            "wavelength_unit": record["model"]["spectral"]["axis_unit"]})
             self.send_json(result)
@@ -490,7 +492,7 @@ def rasterio_open_root(path: Path):
     return import_rasterio().open(path)
 
 
-def raster_dataset_info(source) -> dict:
+def raster_dataset_info(source, source_path: Path | None = None) -> dict:
     """Collect compact scene metadata without reading image values."""
     info = {"width": source.width, "height": source.height, "bands": source.count,
             "crs": str(source.crs) if source.crs else None,
@@ -498,7 +500,7 @@ def raster_dataset_info(source) -> dict:
             "dtype": list(source.dtypes), "nodata": source.nodata,
             "descriptions": list(source.descriptions), "tags": source.tags()}
     try:
-        info.update(load_mapper().inspect_source(source))
+        info.update(load_mapper().inspect_source(source, source_path))
     except Exception:
         pass
     return info

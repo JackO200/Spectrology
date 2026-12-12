@@ -79,13 +79,14 @@
       ['Raster grid', `${Number(sceneInfo.width).toLocaleString()} × ${Number(sceneInfo.height).toLocaleString()} px`],
       ['Bands / data type', `${sceneInfo.bands} · ${(sceneInfo.dtype || []).join(', ')}`],
       ['CRS', sceneInfo.crs || 'Not reported'],
+      ['Georeferencing source', sceneInfo.georeferencing_source || 'Not detected'],
       ['Affine transform', (sceneInfo.transform || []).map(value => Number(value).toPrecision(7)).join(', ')],
       ['Bounds', (sceneInfo.bounds || []).map(value => Number(value).toPrecision(7)).join(', ')],
       ['Wavelength metadata', sceneInfo.wavelengths ? `${sceneInfo.wavelengths.length} bands · ${sceneInfo.wavelength_unit || 'unit not reported'}` : 'Not detected'],
       ['NoData', sceneInfo.nodata ?? 'Not reported']
     ];
     rows.forEach(([name, value]) => { const block = document.createElement('div'), term = document.createElement('dt'), desc = document.createElement('dd'); term.textContent = name; desc.textContent = value; block.append(term, desc); ui.sceneMetadata.append(block); });
-    ui.sceneStatus.textContent = `${sceneInfo.georeferenced ? 'Georeferenced raster ready' : 'Affine georeferencing not detected'} · ${Number(sceneInfo.width).toLocaleString()} × ${Number(sceneInfo.height).toLocaleString()} · ${sceneInfo.bands} bands · ${info.filename}`;
+    ui.sceneStatus.textContent = `${sceneInfo.georeferenced ? `Georeferenced raster ready${sceneInfo.georeferencing_source?.startsWith('Tanager') ? ' · Tanager HDF-EOS5 grid recovered' : ''}` : 'Affine georeferencing not detected'} · ${Number(sceneInfo.width).toLocaleString()} × ${Number(sceneInfo.height).toLocaleString()} · ${sceneInfo.bands} bands · ${info.filename}`;
     setReadyMessage();
   }
   async function inspectSubdataset() {
@@ -242,15 +243,18 @@
     if (canvas.width !== Math.floor(canvas.clientWidth * dpr)) { canvas.width = Math.floor(canvas.clientWidth * dpr); canvas.height = Math.floor(canvas.clientHeight * dpr); }
     const w = canvas.width, h = canvas.height, values = data.spectrum || data.mean, xvalues = data.wavelengths;
     if (!values?.length) return;
+    const dark = document.documentElement.dataset.theme === 'dark';
+    const gridColor = dark ? '#435449' : '#dfe6df', tickColor = dark ? '#c0cec2' : '#718076';
+    const axisColor = dark ? '#d7e2d8' : '#526457', lineColor = dark ? '#a6d0a9' : '#476e53';
     const xMin = Math.min(...xvalues), xMax = Math.max(...xvalues), min = Math.min(...values.map((v, i) => v - (standardDeviation?.[i] || 0)), ...values), max = Math.max(...values.map((v, i) => v + (standardDeviation?.[i] || 0)), ...values);
     const pad = { l: 58 * dpr, r: 16 * dpr, t: 18 * dpr, b: 38 * dpr }, x = value => pad.l + (value - xMin) / (xMax - xMin || 1) * (w - pad.l - pad.r), y = value => h - pad.b - (value - min) / (max - min || 1) * (h - pad.t - pad.b);
-    ctx.clearRect(0, 0, w, h); ctx.font = `${11 * dpr}px sans-serif`; ctx.lineWidth = dpr; ctx.strokeStyle = '#dfe6df'; ctx.fillStyle = '#718076'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    ctx.clearRect(0, 0, w, h); ctx.font = `${12 * dpr}px sans-serif`; ctx.lineWidth = dpr; ctx.strokeStyle = gridColor; ctx.fillStyle = tickColor; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
     for (let tick = 0; tick <= 4; tick++) { const value = min + (max - min) * tick / 4, yy = y(value); ctx.beginPath(); ctx.moveTo(pad.l, yy); ctx.lineTo(w - pad.r, yy); ctx.stroke(); ctx.fillText(Number(value.toPrecision(4)).toString(), pad.l - 8 * dpr, yy); }
-    ctx.strokeStyle = '#476e53'; ctx.lineWidth = 2 * dpr; ctx.beginPath(); values.forEach((value, index) => { const px = x(xvalues[index]), py = y(value); index ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }); ctx.stroke();
-    if (standardDeviation) { ctx.fillStyle = 'rgba(113, 158, 119, .18)'; ctx.beginPath(); values.forEach((value, index) => { const py = y(value + standardDeviation[index]); index ? ctx.lineTo(x(xvalues[index]), py) : ctx.moveTo(x(xvalues[index]), py); }); for (let index = values.length - 1; index >= 0; index--) ctx.lineTo(x(xvalues[index]), y(values[index] - standardDeviation[index])); ctx.closePath(); ctx.fill(); ctx.strokeStyle = '#476e53'; ctx.lineWidth = 2 * dpr; ctx.beginPath(); values.forEach((value, index) => { const px = x(xvalues[index]), py = y(value); index ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }); ctx.stroke(); }
-    ctx.fillStyle = '#617066'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    ctx.strokeStyle = lineColor; ctx.lineWidth = 2 * dpr; ctx.beginPath(); values.forEach((value, index) => { const px = x(xvalues[index]), py = y(value); index ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }); ctx.stroke();
+    if (standardDeviation) { ctx.fillStyle = dark ? 'rgba(139, 190, 145, .24)' : 'rgba(113, 158, 119, .18)'; ctx.beginPath(); values.forEach((value, index) => { const py = y(value + standardDeviation[index]); index ? ctx.lineTo(x(xvalues[index]), py) : ctx.moveTo(x(xvalues[index]), py); }); for (let index = values.length - 1; index >= 0; index--) ctx.lineTo(x(xvalues[index]), y(values[index] - standardDeviation[index])); ctx.closePath(); ctx.fill(); ctx.strokeStyle = lineColor; ctx.lineWidth = 2 * dpr; ctx.beginPath(); values.forEach((value, index) => { const px = x(xvalues[index]), py = y(value); index ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }); ctx.stroke(); }
+    ctx.fillStyle = tickColor; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
     for (let tick = 0; tick <= 4; tick++) { const value = xMin + (xMax - xMin) * tick / 4; ctx.fillText(Number(value.toPrecision(5)).toString(), x(value), h - 9 * dpr); }
-    ctx.fillStyle = '#526457'; ctx.fillText(data.wavelength_unit === 'nm' ? 'Wavelength (nm)' : data.wavelength_unit === 'cm1' ? 'Wavenumber (cm⁻¹)' : data.wavelength_unit === 'um' ? 'Wavelength (µm)' : 'Band coordinate', (pad.l + w - pad.r) / 2, h - 1 * dpr);
+    ctx.fillStyle = axisColor; ctx.fillText(data.wavelength_unit === 'nm' ? 'Wavelength (nm)' : data.wavelength_unit === 'cm1' ? 'Wavenumber (cm⁻¹)' : data.wavelength_unit === 'um' ? 'Wavelength (µm)' : 'Band coordinate', (pad.l + w - pad.r) / 2, h - 1 * dpr);
   }
   function pixelAtEvent(event) {
     const rect = ui.mapCanvas.getBoundingClientRect(), x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)), y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
@@ -287,5 +291,6 @@
   ui.downloadMetadata.addEventListener('click', () => { if (!mapInfo) return; const blob = new Blob([JSON.stringify(mapInfo, null, 2)], { type: 'application/json' }), link = document.createElement('a'), url = URL.createObjectURL(blob); link.href = url; link.download = 'canopy_spatial_map_metadata.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1500); });
   function handleLocation() { const id = new URLSearchParams(location.search).get('map'); if (id) loadInspector(id); }
   window.addEventListener('resize', () => { if (previewData) drawPreview(); if (currentSpectrum) drawSpectrum(currentSpectrum); });
+  new MutationObserver(() => { if (currentSpectrum) drawSpectrum(currentSpectrum); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   checkService(); handleLocation();
 })();

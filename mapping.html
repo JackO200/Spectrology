@@ -47,7 +47,7 @@
       </div>
       <label class="mapping-confirm"><input id="mappingBandOrderConfirm" type="checkbox"> Wavelength metadata are unavailable: I confirm that raster bands match the saved model's exact band order.</label>
       <dl id="mappingSceneMetadata" class="local-raster-metadata" hidden></dl>
-      <p class="mapping-warning"><b>Georeferencing boundary:</b> this workflow currently requires a CRS and affine transform (for example, an orthorectified GeoTIFF or GDAL HDF5/NetCDF subdataset with a map grid). GCP/RPC-only scenes, swath geolocation arrays, and raw ENVI header/data pairs must first be orthorectified or converted with a sensor-aware tool.</p>
+      <p class="mapping-warning"><b>Georeferencing:</b> Canopy reads the embedded HDF-EOS5 grid metadata from Tanager orthorectified surface-reflectance HDF5 products when GDAL does not expose their CRS and affine transform. Tanager Basic/swath scenes, GCP/RPC-only imagery, and scenes with latitude/longitude arrays still need sensor-aware orthorectification before mapping.</p>
       <div class="local-job-actions"><button id="runMappingJob" class="primary-btn" type="button" disabled>Map full-resolution scene <span>→</span></button><span id="mappingReadiness" role="status" aria-live="polite">Start Canopy with Canopy.command or Canopy.bat to enable the local mapper.</span></div>
       <div class="local-job-progress" id="mappingProgress" hidden><div><span id="mappingProgressBar"></span></div><p id="mappingProgressText"></p></div>
       <div class="mapping-complete" id="mappingComplete" hidden><div><b id="mappingCompleteTitle">Map ready</b><p id="mappingCompleteSummary"></p></div><a id="openMapInspector" class="primary-btn">Inspect map and spectra <span>↗</span></a></div>
