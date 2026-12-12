@@ -36,6 +36,7 @@ UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024
 ACTIVE_UPLOADS: dict[str, dict] = {}
 JOBS: dict[str, dict] = {}
 MAPS: dict[str, dict] = {}
+TRAIT_FILES: dict[str, dict] = {}
 STATE_LOCK = threading.Lock()
 JOB_SEMAPHORE = threading.Semaphore(1)
 WORK_DIR = Path(tempfile.mkdtemp(prefix="canopy-local-"))
@@ -167,6 +168,12 @@ class CanopyHandler(SimpleHTTPRequestHandler):
         if route.path == "/api/geospatial/ace-jobs":
             self.start_ace_job()
             return
+        if route.path == "/api/trait-prediction/files":
+            self.upload_trait_file()
+            return
+        if route.path == "/api/trait-prediction/run":
+            self.run_trait_prediction()
+            return
         match = re.fullmatch(r"/api/geospatial/maps/([a-f0-9-]+)/roi", route.path)
         if match:
             self.map_roi(match.group(1))
@@ -234,6 +241,71 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             self.send_json({"error": str(exc)}, 400)
         except Exception as exc:
             self.send_json({"error": f"Local scene upload failed: {exc}"}, 500)
+
+    def upload_trait_file(self):
+        """Stream a local CSV/TSV reference or unknown-spectrum table to disk."""
+        try:
+            remaining = int(self.headers.get("Content-Length", "0"))
+            if remaining <= 0:
+                raise ValueError("No table bytes were received.")
+            free_bytes = shutil.disk_usage(WORK_DIR).free
+            if remaining > free_bytes - min(256 * 1024 * 1024, free_bytes // 10):
+                raise ValueError("There is not enough free disk space for this temporary table upload.")
+            filename = safe_filename(self.headers.get("X-Canopy-Filename", "spectra.csv"))
+            suffix = Path(filename).suffix.lower()
+            if suffix not in {".csv", ".tsv", ".txt"}:
+                raise ValueError("Choose a CSV, TSV, or delimited TXT table.")
+            upload_id = str(uuid.uuid4())
+            path = WORK_DIR / f"trait-{upload_id}{suffix}"
+            with path.open("wb") as target:
+                while remaining:
+                    chunk = self.rfile.read(min(UPLOAD_CHUNK_BYTES, remaining))
+                    if not chunk:
+                        raise ValueError("The table upload ended before all bytes arrived.")
+                    target.write(chunk)
+                    remaining -= len(chunk)
+            with STATE_LOCK:
+                TRAIT_FILES[upload_id] = {"path": path, "filename": filename, "created": time.time()}
+            self.send_json({"upload_id": upload_id, "filename": filename, "bytes": path.stat().st_size}, 201)
+        except ValueError as exc:
+            self.send_json({"error": str(exc)}, 400)
+        except Exception as exc:
+            self.send_json({"error": f"Local table upload failed: {exc}"}, 500)
+
+    def run_trait_prediction(self):
+        """Fit one source-grouped reference PLSR model and predict unknown rows."""
+        try:
+            request = self.read_json()
+            reference = TRAIT_FILES.get(str(request.get("reference_upload_id", "")))
+            unknown_id = str(request.get("unknown_upload_id", ""))
+            unknown = TRAIT_FILES.get(unknown_id) if unknown_id else None
+            if not reference or not reference["path"].exists():
+                raise ValueError("Upload the labeled GreenHyperSpectra CSV first.")
+            wavelength_profile = str(request.get("wavelength_profile", "standard"))
+            if unknown and not unknown["path"].exists():
+                raise ValueError("The uploaded spectra table expired. Select it again.")
+            if not unknown and wavelength_profile != "tanager1":
+                raise ValueError("Upload a table of unknown spectra, or choose the Tanager-1 scene profile.")
+            predictor_path = ROOT / "trait_prediction.py"
+            spec = importlib.util.spec_from_file_location("canopy_trait_prediction", predictor_path)
+            if spec is None or spec.loader is None:
+                raise RuntimeError("The local trait prediction module could not be loaded.")
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            result = module.fit_predict(
+                reference["path"], unknown["path"] if unknown else None,
+                str(request.get("trait", "cab")),
+                str(request.get("preprocessing", "vector")),
+                request.get("sample_column"),
+                wavelength_profile,
+            )
+            result["reference_filename"] = reference["filename"]
+            result["unknown_filename"] = unknown["filename"] if unknown else "Tanager-1 scene profile"
+            self.send_json(result)
+        except ValueError as exc:
+            self.send_json({"error": str(exc)}, 400)
+        except Exception as exc:
+            self.send_json({"error": f"Local trait prediction failed: {exc}"}, 500)
 
     def get_upload_metadata(self, upload_id: str, query: dict):
         """Inspect the chosen image subdataset without reading raster pixels."""

@@ -738,3 +738,5 @@ html[data-theme="dark"] .mapping-trait-picker legend,html[data-theme="dark"] .ma
 html[data-theme="dark"] .mapping-trait-actions button,html[data-theme="dark"] .map-response-picker select{border-color:#536557;background:#1b2720;color:#d0ddd1}
 html[data-theme="dark"] .mapping-trait-picker>small{color:#bccbbd}
 @media(max-width:760px){.mapping-trait-picker{grid-column:1/-1}.mapping-response-options{grid-template-columns:1fr}.map-response-picker{flex:1 1 100%;margin:4px 0 0}.map-response-picker select{flex:1;max-width:none}}
+/* Keep the dedicated local trait result panel hidden until its first run. */
+#traitResults[hidden]{display:none}

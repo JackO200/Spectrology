@@ -1,4 +1,4 @@
-# Compact scene examples
+# Guided scene examples and metadata
 
 ## NEON AOP / San Joaquin Experimental Range
 
@@ -20,4 +20,39 @@ The subsetting script is `tools/prepare_guided_subsets.py`. The original full NE
 
 Source: [MARS-Hyperspectral-EMIT-mini](https://huggingface.co/datasets/previtus/MARS-Hyperspectral-EMIT-mini), derived tile `EMIT_L1B_RAD_001_20230417T095836_2310707_011_EMIT_CH4_PlumeComplex-15/rgb.tif`. The dataset page specifies CC BY-NC-SA 4.0; see its license and attribution terms before reusing the sample.
 
-Full EMIT Level 2A reflectance is a separate 285-band product. NASA's product documentation describes granules around 1.8 GB and requires Earthdata authentication for downloads. The guided example therefore presents the compact RGB sample as a viewer demo and keeps a separate link to NASA for users who need the full hyperspectral cube.
+Full EMIT Level 2A reflectance is a separate 285-band product. NASA's product documentation describes granules around 1.8 GB and requires Earthdata authentication for downloads. The compact RGB asset is retained as a scene-viewer sample; the guided local trait-mapping example uses the orthorectified Tanager-1 scene described below.
+
+## Tanager-1 Indonesia coastal example
+
+The supplied local file `tanager1_indonesia_ortho_sr_hdf5.h5` is an
+orthorectified HDF-EOS5 surface-reflectance cube. Its metadata report 426 bands
+over an 850 × 810 pixel grid, wavelength centers from 376.44 to 2499.00 nm,
+UTM zone 50N (EPSG:32650), nodata, per-band `good_wavelengths`, and pixel-level
+cloud, cirrus, and nodata masks. The HYP grid covers about 24.3 × 25.5 km at
+30 m pixel spacing. The strip ID is `20250302_025947_00_4001_strip`.
+
+Canopy's local mapper recognizes the full `surface_reflectance` array and its
+HDF-EOS georeferencing. `examples/tanager/tanager1-band-centers.json` records
+only the source scene's wavelength centers and quality flags; the 1.1 GB cube
+is not copied into this repository. Attribute Planet Labs PBC and the Tanager
+Open Data program when reusing the scene; the Open Data catalog documents
+CC BY 4.0 terms. See the [Tanager catalog](https://www.planet.com/data/stac/browser/tanager-core-imagery/catalog.json)
+and [Planet product documentation](https://docs.planet.com/data/imagery/tanager/).
+
+The guided trait example uses GreenHyperSpectra's labeled spectra as a
+reference, selects leaf chlorophyll (Cab), fits a new local PLSR model, and
+exports it for mapping. This does not make the Indonesia scene field-validated.
+The Tanager band profile omits scene bands flagged as poor and excludes strong
+atmospheric absorption intervals. The local mapper recognizes nodata, but does
+not automatically apply the scene's cloud/cirrus masks or create a land/water
+vegetation mask. Review and apply spatial quality masks before interpreting a
+vegetation trait map.
+
+GreenHyperSpectra is an external labeled database (about 7,900 canopy spectra
+from 50 data sources) distributed under CC BY-NC 4.0. Canopy links to its
+original [Hugging Face dataset](https://huggingface.co/datasets/Avatarr05/GreenHyperSpectra)
+and does not redistribute its labeled CSV. Trait predictions from a new sensor
+or region are exploratory until validated against local field measurements.
+Cite Cherif et al. (2025), [GreenHyperSpectra: A multi-source hyperspectral
+dataset for global vegetation trait prediction](https://arxiv.org/abs/2507.06806),
+and the source datasets used for the selected trait.

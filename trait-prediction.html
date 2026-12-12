@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f4f4ed">
+  <meta name="description" content="Fit a local trait reference model from GreenHyperSpectra and predict traits for uploaded spectra.">
+  <title>Local trait prediction · Canopy</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="secondary-page mapping-page">
+<div class="app-shell">
+  <aside class="sidebar">
+    <a class="brand" href="index.html#top"><span class="brand-mark">c</span><span>canopy<span class="brand-dot">.</span></span></a>
+    <div class="workspace-label">WORKSPACE</div>
+    <nav class="side-nav" aria-label="Canopy pages">
+      <a class="nav-item" href="index.html#workflow">Analysis workflow</a>
+      <a class="nav-item" href="examples.html">Guided examples</a>
+      <a class="nav-item" href="processing.html">In-house processing</a>
+      <a class="nav-item active" href="trait-prediction.html">Trait prediction</a>
+      <a class="nav-item" href="mapping.html">Full-resolution mapping</a>
+      <a class="nav-item" href="ace-mapping.html">ACE scene classification</a>
+      <a class="nav-item" href="compare.html">Reference comparison</a>
+    </nav>
+    <div class="sidebar-bottom"><div class="field-note"><div class="note-top"><span class="tiny-leaf">✳</span> TRANSFER NOTE</div><p>Cross-validation within the reference database does not establish accuracy in a new region or sensor.</p><a target="_blank" rel="noreferrer" href="https://arxiv.org/abs/2507.06806">Read GreenHyperSpectra ↗</a></div><div class="sidebar-meta"><span class="status-dot"></span> Local Python · files stay here</div></div>
+  </aside>
+  <main id="top" class="main-content">
+    <header class="topbar"><div class="breadcrumb">SPECTRAL ECOLOGY <span>/</span> LOCAL TRAIT PREDICTION</div><div class="top-actions"><a class="outline-btn" href="mapping.html">Open scene mapper ↗</a><span class="engine-badge" id="traitEngineStatus">Checking local engine…</span><button class="theme-toggle" id="themeToggle" type="button" aria-pressed="false">◐ Dark mode</button></div></header>
+    <section class="hero mapping-hero"><div class="hero-copy"><div class="eyebrow"><span class="eyebrow-line"></span> LOCAL PLSR · REFERENCE DATABASE</div><h1>Estimate one trait<br><em>from spectra.</em></h1><p class="hero-sub">Fit a PLSR reference model from the labeled GreenHyperSpectra table, then apply it to your uploaded spectra. Files and calculations stay on this computer.</p><div class="hero-tags"><span>◈ ONE TRAIT PER RUN</span><span>◎ LOCAL FILES</span><span>↗ SOURCE-GROUPED VALIDATION</span></div></div><div class="mapping-hero-card"><span class="settings-kicker">REFERENCE → UNKNOWN SPECTRA</span><b>GreenHyperSpectra labeled CSV</b><i>+</i><b>Your spectra table</b><i>→</i><b>Predictions · mapping model</b><p>Choose one published trait, review grouped validation, and export predictions or a local mapping model.</p></div></section>
+    <section class="processing-section mapping-setup" id="traitSetup">
+      <div class="section-heading"><div><div class="step-kicker"><span>01</span> REFERENCE · SPECTRA · TRAIT</div><h2>Prepare local trait prediction</h2></div><span class="mini-label">LOCAL NUMPY PLSR</span></div>
+      <p class="processing-lead">Download the <code>labeled_all/all.csv</code> file from GreenHyperSpectra and upload it here with your unknown spectra table. One row per spectrum; wavelength columns must have numeric nanometer headers. The labeled reference has 7,897 canopy spectra assembled from 50 data sources.</p>
+      <div class="mapping-service-banner" id="traitServiceStatus" role="status" aria-live="polite">Checking local Canopy service…</div>
+      <div class="practice-actions" style="margin:1rem 0 1.4rem"><a class="primary-btn" target="_blank" rel="noreferrer" href="https://huggingface.co/datasets/Avatarr05/GreenHyperSpectra/resolve/main/labeled_all/all.csv?download=true">Download labeled reference CSV ↗</a><a class="outline-btn" target="_blank" rel="noreferrer" href="https://huggingface.co/datasets/Avatarr05/GreenHyperSpectra">Dataset card · license and files ↗</a><a class="outline-btn" target="_blank" rel="noreferrer" href="https://arxiv.org/abs/2507.06806">Read dataset paper ↗</a></div>
+      <div class="mapping-input-grid">
+        <label class="mapping-file-card"><span class="chart-index">LABELED REFERENCE · 174 MB</span><b>GreenHyperSpectra labeled CSV</b><input id="traitReferenceFile" type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values" disabled><small id="traitReferenceInfo">Select the labeled_all/all.csv file after downloading it.</small></label>
+        <label class="mapping-file-card"><span class="chart-index">YOUR SPECTRA · OPTIONAL FOR MAPPING</span><b>CSV / TSV / TXT · one spectrum per row</b><input id="traitUnknownFile" type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values" disabled><small id="traitUnknownInfo">Upload spectra to predict sample rows. For a Tanager scene map, the built-in band catalog can prepare a model without this file.</small></label>
+      </div>
+      <div class="mapping-options-grid">
+        <label>Trait to estimate<select id="traitReferenceTarget" disabled><option value="cab">Leaf chlorophyll content · Cab (µg/cm²)</option><option value="cw">Equivalent water thickness · Cw (cm)</option><option value="LAI">Leaf area index · LAI (m²/m²)</option><option value="cm">Leaf mass per area · Cm (g/cm²)</option><option value="cp">Leaf protein · Cp (g/cm²)</option><option value="car">Carotenoid content · Car (µg/cm²)</option><option value="anth">Anthocyanin content · Anth (µg/cm²)</option><option value="cbc">Carbon-based constituents · Cbc (derived; g/cm²)</option></select></label>
+        <label>Preprocessing<select id="traitPreprocess" disabled><option value="vector" selected>Vector normalization</option><option value="snv">SNV</option><option value="center">Mean center</option><option value="none">None</option></select></label>
+        <label>Sample ID column in your table<input id="traitSampleColumn" type="text" placeholder="Auto-detect first non-wavelength column"></label>
+        <label>Wavelength profile<select id="traitWavelengthProfile" disabled><option value="standard">Use wavelength axis from my spectra file</option><option value="tanager1">Tanager-1 scene mapping · bundled band centers</option></select><small>Both modes use the shared 400–2450 nm range and remove strong atmospheric absorption regions. Tanager mode also drops bands flagged by the attached scene's quality metadata.</small></label>
+      </div>
+      <label class="mapping-confirm"><input id="traitConfirmReflectance" type="checkbox"> My target spectra and scene use reflectance on a compatible scale, with wavelength band centers in nm.</label>
+      <div class="local-job-actions"><button id="runTraitPrediction" class="primary-btn" type="button" disabled>Fit reference and predict <span>→</span></button><span id="traitReadiness" role="status" aria-live="polite">Start Canopy with Canopy.command or Canopy.bat to enable local trait prediction.</span></div>
+      <div class="local-job-progress" id="traitProgress" hidden><div><span id="traitProgressBar"></span></div><p id="traitProgressText"></p></div>
+      <div id="traitResults" class="practice-guide" hidden style="margin-top:1.5rem"><div class="guide-heading"><span id="traitResultTitle">PREDICTION SUMMARY</span><span class="mini-label">PUTATIVE TRANSFER ESTIMATES</span></div><p id="traitResultSummary"></p><div id="traitResultMetrics" class="metric-grid"></div><div class="practice-actions"><button id="downloadTraitPredictions" class="primary-btn" type="button">↓ Download predictions (.csv)</button><button id="downloadTraitModel" class="outline-btn" type="button">↓ Save mapping model (.json)</button><a class="outline-btn" href="mapping.html">Open full-resolution mapper ↗</a></div></div>
+      <p class="mapping-warning"><b>Interpretation and license:</b> Predictions are exploratory transfer estimates. GreenHyperSpectra combines 50 studies, species, acquisition geometries, and sensors; grouped folds hold source datasets together, but their score is still used to choose the PLSR component count and is not an independent test of your location or instrument. The accompanying study explicitly discusses domain shift. Validate predictions against independent local field measurements before reporting them as mapped traits. The dataset is CC BY-NC 4.0; Canopy links to the source and does not bundle its data.</p>
+    </section>
+    <section class="processing-section"><div class="section-heading"><div><div class="step-kicker"><span>02</span> TANGER-1 EXAMPLE</div><h2>Map one coastal vegetation trait</h2></div><span class="mini-label">LOCAL FULL CUBE</span></div><p class="processing-lead">For the attached Indonesia scene, leaf chlorophyll (Cab) is a reasonable first demonstration trait because the cube covers the visible, red-edge, NIR, and SWIR regions. Use the same labeled reference workflow above, export the mapping JSON, then select one response and the orthorectified HDF5 in <a href="mapping.html">Full-resolution mapping ↗</a>.</p><div class="practice-note"><b>Scene and mask notes</b> The attached strip is an 850 × 810 pixel, 426-band orthorectified surface-reflectance cube (about 376–2499 nm; EPSG:32650; about 30 m pixels; 1.1 GB file). Canopy stages a temporary local copy while mapping, so leave enough free disk space. Its HDF-EOS metadata includes band centers, wavelength quality flags, nodata, cloud/cirrus masks, and acquisition geometry. The current mapper handles nodata but does not automatically apply the Tanager cloud/cirrus masks or mask water and non-vegetated pixels. Apply those masks before interpreting a vegetation trait layer. Selecting only Cab makes a one-band GeoTIFF.</div></section>
+    <footer class="footer"><span>CANOPY · LOCAL TRAIT PREDICTION</span><span>GreenHyperSpectra reference · local files</span><a href="#top">Back to top ↑</a></footer>
+  </main>
+</div>
+<script src="theme.js"></script><script src="trait-prediction.js"></script>
+</body>
+</html>

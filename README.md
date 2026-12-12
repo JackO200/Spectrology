@@ -36,11 +36,13 @@ Use the local launcher for geospatial workflows. **In-house processing** inspect
 
 For trait mapping, first run a spectral-only PLSR calibration. Choose **Export local mapping inputs (.zip)** to save the model, spectral band catalog, matched calibration matrix, and run manifest. On the **Full-resolution mapping** page in local mode, select the exported model and a compatible, georeferenced scene. Choose one or more response traits; Canopy predicts them together in one streamed scene pass and writes one multiband, native-grid GeoTIFF with a band for each trait. The inspector can switch between trait layers, show a display-only false-color preview of the original scene, and inspect or export pixel/ROI spectra and map metadata.
 
+The **Local Trait Prediction** page can fit one reference PLSR model from the labeled GreenHyperSpectra CSV, predict a user's wavelength-labeled spectra, or prepare a model for the Tanager-1 wavelength profile. It uses five-fold source-grouped validation and can export a mapping JSON for the local raster mapper. GreenHyperSpectra is not bundled; users download and load its labeled table under the dataset's CC BY-NC 4.0 terms. Its cross-source validation does not establish accuracy for a new sensor or site.
+
 Scene support depends on the GDAL-readable layout and georeferencing in the file. Review wavelengths or band order, units, scale/offset, masks, and calibration domain before mapping. Scenes without a usable CRS/affine transform or supported image subdataset may need sensor-specific preparation first. When wavelength ranges overlap only partially, raw or mean-centered models can opt into shared-range mapping: Canopy interpolates within sensor coverage, omits calibration wavelengths outside that range, and records the reduced spectral support. Validate these predictions against independent field data; SNV/vector models require a calibration covering the full range. The map uses the final full-data fit and does not estimate per-pixel uncertainty or establish transferability.
 
 ## Examples, custom analysis, and data
 
-- [`examples.html`](examples.html) provides guided practice using the AraDiv Arabidopsis spectra/traits dataset, in-browser PFTC6 Norway and Griffith spectral classification demos, and a compact bundled NEON scene. Full external archives remain linked from the guides.
+- [`examples.html`](examples.html) provides guided practice using the AraDiv Arabidopsis spectra/traits dataset, in-browser PFTC6 Norway and Griffith spectral classification demos, a compact NEON scene, and the local Tanager-1 single-trait mapping workflow. Full external archives remain linked from the guides.
 - [`custom-analysis/README.md`](custom-analysis/README.md) documents the custom-analysis handoff and integration contract. Canopy does not execute arbitrary user scripts in the browser.
 - The landing page’s **Need data?** section links to [NASA Earthdata Search](https://search.earthdata.nasa.gov/search) and Planet’s [Tanager-1 STAC catalog](https://www.planet.com/data/stac/browser/tanager-core-imagery/catalog.json).
 - TRY trait records are user-supplied. Follow TRY’s access terms and preserve the source, units, and provenance of any reference values.
@@ -54,6 +56,8 @@ styles.css, theme.js                         Shared visual system, dark mode, an
 Canopy.command, Canopy.bat                 macOS and Windows local launchers
 canopy_local.py, canopy-local.js            Local Python service and preparation client
 mapping.html, local-mapping.js              Local full-resolution scene mapping and inspection
+trait-prediction.html, trait-prediction.js  Local GreenHyperSpectra PLSR fit and spectrum prediction
+trait_prediction.py                         Source-grouped reference-model fitting and prediction
 geospatial/                                 Rasterio scene tools and dependencies
 examples.html, examples/                    Practice guide and compact/example data documentation
 custom-analysis/                            Custom workflow integration notes
@@ -73,6 +77,7 @@ These peer-reviewed papers informed Canopy’s workflow context, visualizations,
 - Przybylska, M. S., et al. (2023). [AraDiv: a dataset of functional traits and leaf hyperspectral reflectance of Arabidopsis thaliana](https://doi.org/10.1038/s41597-023-02189-w). *Scientific Data*, 10, 314. Practice data: [INDOReS dataset record](https://data.indores.fr/dataset.xhtml?persistentId=doi:10.48579/PRO/SW1OQD).
 - Williams, L. J., et al. (2025). [Tree diversity shapes the spectral signature of light transmittance in developing forests](https://doi.org/10.1002/ecy.70032). *Ecology*, 106(3), e70032.
 - Vandvik, V., et al. (2025). [Plant traits and associated ecological data from global change experiments and climate gradients in Norway](https://doi.org/10.1038/s41597-025-05509-4). *Scientific Data*, 12, 1477.
+- Cherif, E., et al. (2025). [GreenHyperSpectra: A multi-source hyperspectral dataset for global vegetation trait prediction](https://arxiv.org/abs/2507.06806). Dataset: [Hugging Face · CC BY-NC 4.0](https://huggingface.co/datasets/Avatarr05/GreenHyperSpectra).
 - Cavender-Bares, J., et al. (2025). [Spectral biology across scales in changing environments](https://doi.org/10.1002/ecy.70078). *Ecology*, 106(7), e70078.
 - Moreno-Martínez, A., et al. (2026). [Leveraging remote sensing and crowd-sourced biodiversity data for enhanced plant functional trait mapping](https://doi.org/10.1038/s41467-026-72111-6). *Nature Communications*, 17, 5488.
 - Rogers, A., et al. (2026). [Linking spectra to plant traits: a Virtual Issue](https://doi.org/10.1093/jxb/erag554). *Journal of Experimental Botany*, 77(22), 7545–7551.
