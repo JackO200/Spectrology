@@ -36,3 +36,8 @@
 /results/
 *.log
 .DS_Store
+
+# Local optional Python environments and bytecode.
+.venv/
+__pycache__/
+*.py[cod]

@@ -1,0 +1,3 @@
+# Optional local tools for preparing large raster subdatasets.
+# Install into a dedicated environment; this does not affect Canopy's browser app.
+rasterio>=1.4,<2

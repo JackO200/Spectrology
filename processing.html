@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <!-- Standalone methods page for local HDF5 preparation and optional sensor correction. -->
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f4ed">
+  <meta name="description" content="Local Python workflows for preparing large imaging spectroscopy rasters and correcting spectral data with Rasterio and HyTools.">
+  <title>In-house spectral processing · Canopy</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar">
+    <a class="brand" href="index.html#top"><span class="brand-mark">c</span><span>canopy<span class="brand-dot">.</span></span></a>
+    <div class="workspace-label">WORKSPACE</div>
+    <nav class="side-nav" aria-label="Canopy pages">
+      <a class="nav-item" href="index.html#workflow"><span class="nav-icon">◌</span>Start a new run</a>
+      <a class="nav-item" href="examples.html"><span class="nav-icon">↣</span>Guided examples</a>
+      <a class="nav-item active" href="processing.html"><span class="nav-icon">⌘</span>In-house processing</a>
+      <a class="nav-item" href="index.html#sceneExplorer"><span class="nav-icon">▧</span>Scene explorer</a>
+      <a class="nav-item" href="index.html#reading"><span class="nav-icon">▤</span>Methods & reading</a>
+    </nav>
+    <div class="sidebar-bottom"><div class="field-note"><div class="note-top"><span class="tiny-leaf">✳</span> LOCAL TOOLKIT</div><p>Python preparation and correction tools run outside the static browser app. Your source cubes stay on your workstation.</p><a href="index.html#workflow">Return to analysis <span>↗</span></a></div><div class="sidebar-meta"><span class="status-dot"></span> Local Python · files stay on this device</div></div>
+  </aside>
+  <main id="top" class="main-content">
+    <header class="topbar"><div class="breadcrumb">SPECTRAL ECOLOGY <span>/</span> IN-HOUSE PROCESSING</div><div class="top-actions"><a class="outline-btn" href="examples.html">Guided examples ↗</a><a class="primary-btn top-start" href="index.html#workflow">Open analysis <span>→</span></a></div></header>
+    <section class="hero processing-hero"><div class="hero-copy"><div class="eyebrow"><span class="eyebrow-line"></span> LOCAL PYTHON TOOLKIT</div><h1>Prepare the scene.<br><em>Keep the method visible.</em></h1><p class="hero-sub">Optional command-line workflows for large sensor files and in-house spectral correction. Run them on your computer, record choices and outputs, then bring a prepared raster or table into Canopy.</p><div class="hero-tags"><span>⌘ RASTER WINDOWS</span><span>◈ HYPERSPECTRAL CORRECTION</span><span>◎ LOCAL FILES</span></div></div><div class="processing-hero-card"><span class="settings-kicker">A REPRODUCIBLE HANDOFF</span><div><b>Raw sensor file</b><i>→</i><b>Prepared / corrected data</b><i>→</i><b>Canopy analysis</b></div><p>Keep the original, command/configuration, package versions, output metadata, and quality-mask decisions together.</p></div></section>
+
+    <!-- Rasterio helper: browse HDF5 subdatasets, crop by CRS bounds, and write a windowed GeoTIFF. -->
+    <section class="processing-section" id="large-scenes">
+      <div class="section-heading"><div><div class="step-kicker"><span>01</span> LARGE SCENES · RASTERIO / GDAL</div><h2>Prepare an HDF5 scene in windows</h2></div><span class="mini-label">OPTIONAL PYTHON MODULE</span></div>
+      <p class="processing-lead">The included <code>geospatial/prepare_hdf5.py</code> helper inspects GDAL-readable HDF5/NetCDF subdatasets, crops by map bounds, optionally decimates spatial resolution, and writes a tiled GeoTIFF a block at a time. It avoids loading the full cube into one NumPy array.</p>
+      <div class="processing-grid">
+        <article class="processing-card"><span class="chart-index">SETUP</span><h3>Install in an isolated environment</h3><p>Rasterio depends on GDAL. A conda-forge install is often the simplest option when a system GDAL is already present.</p><pre><code>conda create -n canopy-geo -c conda-forge python=3.12 rasterio
+conda activate canopy-geo</code></pre><p>Or use a virtual environment and the optional dependency file:</p><pre><code>python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r geospatial/requirements.txt</code></pre></article>
+        <article class="processing-card"><span class="chart-index">INSPECT</span><h3>Choose the image subdataset</h3><p>HDF5 containers may hold reflectance, masks, wavelength metadata, and geolocation arrays. Inspect first and choose the reflectance image by its GDAL subdataset number.</p><pre><code>python geospatial/prepare_hdf5.py \
+  /path/to/scene.h5 --inspect</code></pre><div class="practice-note"><b>Check first</b> If GDAL does not expose the image cube as a subdataset, this helper cannot infer the sensor layout. Use the sensor’s reader or HyTools, documented below.</div></article>
+        <article class="processing-card"><span class="chart-index">CROP + EXPORT</span><h3>Make a smaller tiled GeoTIFF</h3><p>Bounds are expressed in the source subdataset CRS. A factor of 2 reduces each spatial dimension by about half. Keep native resolution with <code>--factor 1</code>.</p><pre><code>python geospatial/prepare_hdf5.py \
+  /path/to/scene.h5 canopy_scene.tif \
+  --subdataset 3 \
+  --bounds 500000 7100000 501000 7101000 \
+  --factor 2</code></pre><p>The command prints a JSON summary with crop window, input/output dimensions, CRS, transform, bands, and nodata. Canopy can then open the output GeoTIFF. Average resampling is the default when decimating continuous reflectance; use <code>--resampling nearest</code> for masks and categorical bands.</p></article>
+      </div>
+      <div class="processing-note"><b>Scope:</b> This is a format preparation tool, not radiometric correction. It does not apply scale factors, bad-band/quality masks, atmospheric correction, or sensor harmonization. Review the product guide and preserve its metadata. Full usage and limitations are in <a href="geospatial/README.md">the Rasterio helper guide ↗</a>.</div>
+    </section>
+
+    <!-- HyTools guide: link to the separate GPL-3.0 library, without embedding its code. -->
+    <section class="processing-section hytools-section" id="hytools">
+      <div class="section-heading"><div><div class="step-kicker"><span>02</span> INSTRUMENT DATA · HYTOOLS</div><h2>Correct and harmonize spectra</h2></div><span class="mini-label">EXTERNAL PYTHON PACKAGE</span></div>
+      <p class="processing-lead">HyTools is a separate Python library for airborne and spaceborne imaging spectroscopy. Its documented functions include spectral resampling and transforms, masking, topographic and BRDF correction, sunglint correction, and pixel/chunk extraction. It reads ENVI, NEON AOP HDF5, EMIT NetCDF, and AVIRIS NetCDF layouts and can write ENVI or NetCDF products.</p>
+      <div class="hytools-grid"><article class="processing-card"><span class="chart-index">START HERE</span><h3>Install and inspect its tutorials</h3><p>Install HyTools in its own environment, review sensor-specific examples, and confirm the selected correction fits your product level and research question.</p><pre><code>python -m pip install hy-tools
+# or install the current repository version:
+python -m pip install \
+  git+https://github.com/EnSpec/hytools.git</code></pre><div class="practice-actions"><a class="outline-btn" target="_blank" rel="noreferrer" href="https://github.com/EnSpec/hytools">↗ HyTools source and docs</a><a class="outline-btn" target="_blank" rel="noreferrer" href="https://github.com/EnSpec/hytools/tree/master/examples">↗ Example workflows</a></div></article><article class="processing-card"><span class="chart-index">METHOD CHOICE</span><h3>Make corrections explicit</h3><ul><li><b>Band harmonization:</b> resample to a shared wavelength grid or sensor response only when the comparison requires it.</li><li><b>Geometry:</b> consider BRDF or topographic correction when illumination/view geometry or terrain creates variation relevant to the analysis.</li><li><b>Water/glint:</b> use sunglint correction for appropriate aquatic/coastal scenes.</li><li><b>Quality control:</b> retain masks, bad-band decisions, scale factors, and correction coefficients alongside outputs.</li></ul><div class="practice-note"><b>Do not apply by default</b> Correction can change the signal and may introduce assumptions. Compare raw and corrected results and document the reason for each transform.</div></article></div>
+      <div class="processing-note"><b>Raw signal note:</b> raw digital numbers generally need sensor-specific gain/offset and calibration before reflectance corrections; HyTools is not a universal replacement for instrument calibration. <b>Software note:</b> HyTools is GPL-3.0 and is not bundled with or executed by Canopy. This page links to its upstream project; install and run it locally as a separate tool, then import its exported table or raster into Canopy.</div>
+    </section>
+
+    <!-- Literature cards summarize context without treating any one correction as universally required. -->
+    <section class="processing-reading" id="methods"><div class="section-heading"><div><div class="step-kicker"><span>03</span> METHODS CONTEXT</div><h2>Recent directions in spectra-to-traits research</h2></div><span class="mini-label">METHODS ARE STUDY-DEPENDENT</span></div><div class="processing-paper-grid"><a target="_blank" rel="noreferrer" href="https://www.nature.com/articles/s41467-026-72111-6"><span class="reading-type">TRAIT MAPPING · 2026</span><b>Leveraging remote sensing and crowd-sourced biodiversity data for enhanced plant functional trait mapping</b><small>Moreno-Martínez et al. · Nature Communications</small><p>Combines species-level trait information with occurrence and remote-sensing data to estimate community trait distributions; highlights taxonomic linkage and coverage gaps.</p></a><a target="_blank" rel="noreferrer" href="https://academic.oup.com/jxb/article/77/22/7545/9186160"><span class="reading-type">SPECTRA–TRAIT SYNTHESIS · 2026</span><b>Linking spectra to plant traits: a Virtual Issue</b><small>Rogers et al. · Journal of Experimental Botany 77, 7545–7551</small><p>Provides context on leaf optical properties, PLSR and newer approaches, and the need to validate models when applying them beyond the training conditions.</p></a><a target="_blank" rel="noreferrer" href="https://www.try-db.org/de/de.php"><span class="reading-type">REFERENCE DATABASE · TRY</span><b>Plant Trait Database Data Explorer</b><small>Species and trait discovery</small><p>Use as a source of species-level reference values when direct measurements are unavailable, while retaining uncertainty and provenance.</p></a></div></section>
+    <footer class="footer"><span>CANOPY <b>·</b> IN-HOUSE SPECTRAL PROCESSING GUIDE</span><span>Optional local Python tools · not run inside the browser</span><a href="#top">Back to top ↑</a></footer>
+  </main>
+</div>
+</body>
+</html>
