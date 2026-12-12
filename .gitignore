@@ -11,10 +11,21 @@
 /examples/**/source/
 /examples/pftc6-norway/*.csv
 
-# Large source-data formats and archives (hyperspectral rasters, archives, and analysis workbooks).
+# Large source-data formats and archives (hyperspectral cubes, rasters, archives, and workbooks).
 *.zip
 *.tif
 *.tiff
+*.h5
+*.hdf5
+*.nc
+*.nc4
+*.he5
+*.img
+*.dat
+*.bil
+*.bsq
+*.bip
+*.hdr
 *.parquet
 *.rds
 *.RData
