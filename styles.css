@@ -798,3 +798,20 @@ html[data-theme="dark"] .data-access-link,
 html[data-theme="dark"] .batch-queue-list>li,
 html[data-theme="dark"] .batch-queue-list small,
 html[data-theme="dark"] .local-raster-metadata dd{color:#d0ddd1}
+/* Override light zebra striping used by the reference comparison page. */
+html[data-theme="dark"] .reference-results-table tbody tr:nth-child(odd){background:#1d2721;color:#e0e9e1}
+html[data-theme="dark"] .reference-results-table tbody tr:nth-child(even){background:#26352b;color:#e0e9e1}
+html[data-theme="dark"] .reference-results-table tbody tr.is-selected{background:#304638;color:#fff}
+.compare-spectrum-detail{margin-top:18px;padding:16px;border:1px solid #dce4db;border-radius:6px;background:#f8faf6}
+.compare-spectrum-detail[hidden]{display:none}
+.compare-spectrum-detail>p{margin:10px 0;color:#657469;font-size:13px;line-height:1.55}
+.compare-spectrum-plot{width:100%;overflow:auto}
+.compare-spectrum-plot svg{display:block;width:100%;min-width:620px;height:auto}
+.compare-spectrum-legend{display:flex;flex-wrap:wrap;gap:18px;margin-top:8px;color:#59685c;font-size:12px}
+.compare-spectrum-legend span{display:flex;align-items:center;gap:7px}
+.compare-spectrum-legend i{display:inline-block;width:20px;border-top:3px solid #8fc49a}
+.compare-spectrum-legend .reference-key{border-color:#e2b879}
+.compare-spectrum-button{white-space:nowrap}
+html[data-theme="dark"] .compare-spectrum-detail{background:#202c24;border-color:#4a5d4e}
+html[data-theme="dark"] .compare-spectrum-detail>p,
+html[data-theme="dark"] .compare-spectrum-legend{color:#d0ddd1}
