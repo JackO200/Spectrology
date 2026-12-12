@@ -64,17 +64,17 @@ Root-level HTML and launcher files are intentional entry points used by GitHub P
 
 ## Method and dataset references
 
-These papers informed Canopy’s workflow context, visualizations, examples, and cautions. They are references for study design and interpretation, not universal prescriptions for a particular dataset.
+These peer-reviewed papers informed Canopy’s workflow context, visualizations, examples, and interpretation notes. They are starting points for study design, not universal prescriptions. Each citation links to its DOI record.
 
-- Cavender-Bares, J., et al. (2025). [Spectral biology across scales in changing environments](https://doi.org/10.1002/ecy.70078). *Ecology*, 106(7), e70078.
-- Williams, L. J., et al. (2025). [Tree diversity shapes the spectral signature of light transmittance in developing forests](https://doi.org/10.1002/ecy.70032). *Ecology*, 106(3), e70032.
+- Asner, G. P., et al. (2011). [Spectroscopy of canopy chemicals in humid tropical forests](https://doi.org/10.1016/j.rse.2011.08.020). *Remote Sensing of Environment*, 115(12), 3587–3598.
 - Couture, J. J., et al. (2016). [Spectroscopic determination of ecologically relevant plant secondary metabolites](https://doi.org/10.1111/2041-210X.12596). *Methods in Ecology and Evolution*, 7, 1402–1412.
-- Cavender-Bares, J., et al. (2022). [Remotely detected aboveground plant function predicts belowground processes in two prairie diversity experiments](https://doi.org/10.1002/ecm.1488). *Ecological Monographs*, 92(1), e01488. Figure 5 informed the correlation-matrix layout; Canopy calculates values from each run’s data.
 - Wang, Z., et al. (2020). [Foliar functional traits from imaging spectroscopy across biomes in eastern North America](https://doi.org/10.1111/nph.16711). *New Phytologist*, 228(2), 494–511.
+- Cavender-Bares, J., et al. (2022). [Remotely detected aboveground plant function predicts belowground processes in two prairie diversity experiments](https://doi.org/10.1002/ecm.1488). *Ecological Monographs*, 92(1), e01488. Figure 5 informed the correlation-matrix layout; Canopy calculates correlations from each run’s data.
 - Przybylska, M. S., et al. (2023). [AraDiv: a dataset of functional traits and leaf hyperspectral reflectance of Arabidopsis thaliana](https://doi.org/10.1038/s41597-023-02189-w). *Scientific Data*, 10, 314. Practice data: [INDOReS dataset record](https://data.indores.fr/dataset.xhtml?persistentId=doi:10.48579/PRO/SW1OQD).
+- Williams, L. J., et al. (2025). [Tree diversity shapes the spectral signature of light transmittance in developing forests](https://doi.org/10.1002/ecy.70032). *Ecology*, 106(3), e70032.
 - Vandvik, V., et al. (2025). [Plant traits and associated ecological data from global change experiments and climate gradients in Norway](https://doi.org/10.1038/s41597-025-05509-4). *Scientific Data*, 12, 1477.
-- [Remote Sensing of Environment article (2026), PII S0034425726000209](https://www.sciencedirect.com/science/article/pii/S0034425726000209). Publisher record supplied as a workflow reference.
-- [Environmental and Experimental Botany article (2025), PII S0098847225001352](https://www.sciencedirect.com/science/article/pii/S0098847225001352). Publisher record supplied as a workflow reference.
-- Rogers, A., et al. (2026). [Linking spectra to plant traits: a Virtual Issue](https://academic.oup.com/jxb/article/77/22/7545/9186160). *Journal of Experimental Botany*, 77(22), 7545–7551.
-- Moreno-Martínez, A., et al. (2026). [Leveraging remote sensing and crowd-sourced biodiversity data for enhanced plant functional trait mapping](https://doi.org/10.1038/s41467-026-72111-6). *Nature Communications*.
-- The [Tanager-1 data catalog](https://www.planet.com/data/stac/browser/tanager-core-imagery/catalog.json) and [TRY database](https://www.try-db.org/de/de.php) are data resources, not peer-reviewed methods references.
+- Cavender-Bares, J., et al. (2025). [Spectral biology across scales in changing environments](https://doi.org/10.1002/ecy.70078). *Ecology*, 106(7), e70078.
+- Moreno-Martínez, A., et al. (2026). [Leveraging remote sensing and crowd-sourced biodiversity data for enhanced plant functional trait mapping](https://doi.org/10.1038/s41467-026-72111-6). *Nature Communications*, 17, 5488.
+- Rogers, A., et al. (2026). [Linking spectra to plant traits: a Virtual Issue](https://doi.org/10.1093/jxb/erag554). *Journal of Experimental Botany*, 77(22), 7545–7551.
+
+The [AraDiv dataset record](https://data.indores.fr/dataset.xhtml?persistentId=doi:10.48579/PRO/SW1OQD), [Tanager-1 data catalog](https://www.planet.com/data/stac/browser/tanager-core-imagery/catalog.json), and [TRY database](https://www.try-db.org/de/de.php) are data resources rather than methods papers.
