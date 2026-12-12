@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <!-- Full-resolution local PLSR mapper and map inspector; browser receives only a small display overview. -->
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f4ed">
+  <meta name="description" content="Apply a saved Canopy PLSR calibration to full-resolution georeferenced hyperspectral scenes using local Rasterio processing.">
+  <title>Spatial mapping · Canopy</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar">
+    <a class="brand" href="index.html#top"><span class="brand-mark">c</span><span>canopy<span class="brand-dot">.</span></span></a>
+    <div class="workspace-label">WORKSPACE</div>
+    <nav class="side-nav" aria-label="Canopy pages">
+      <a class="nav-item" href="index.html#workflow"><span class="nav-icon">◌</span>Start a new run</a>
+      <a class="nav-item" href="examples.html"><span class="nav-icon">↣</span>Guided examples</a>
+      <a class="nav-item" href="processing.html"><span class="nav-icon">⌘</span>In-house processing</a>
+      <a class="nav-item active" href="mapping.html"><span class="nav-icon">▧</span>Full-resolution mapping</a>
+    </nav>
+    <div class="sidebar-bottom"><div class="field-note"><div class="note-top"><span class="tiny-leaf">✳</span> RASTER FIELD NOTE</div><p>Predictions use the saved full-data fit, not fold models. Keep sensor units, masks, band alignment, and calibration domain in mind.</p><a href="processing.html#large-scenes">Raster preparation notes <span>↗</span></a></div><div class="sidebar-meta"><span class="status-dot"></span> Local Python · full-resolution output</div></div>
+  </aside>
+  <main id="top" class="main-content">
+    <header class="topbar"><div class="breadcrumb">SPECTRAL ECOLOGY <span>/</span> SPATIAL MAPPING</div><div class="top-actions"><a class="outline-btn" href="index.html#workflow">Open PLSR workbench ↗</a><a class="engine-badge" id="localEngineStatus" href="#mapSetup">Checking local engine…</a><button class="theme-toggle" id="themeToggle" type="button" aria-pressed="false">◐ Dark mode</button></div></header>
+    <section class="hero mapping-hero"><div class="hero-copy"><div class="eyebrow"><span class="eyebrow-line"></span> LOCAL RASTERIO · FULL NATIVE GRID</div><h1>Take a calibration<br><em>into the landscape.</em></h1><p class="hero-sub">Load a saved Canopy PLSR mapping model and a georeferenced spectral scene. Rasterio predicts in windows and writes a full-resolution georeferenced output without sending the cube through browser memory.</p><div class="hero-tags"><span>↗ NATIVE PIXEL GRID</span><span>◎ LOCAL FILES</span><span>◈ MAP · PIXEL · ROI</span></div></div><div class="mapping-hero-card"><span class="settings-kicker">LOCAL PROCESSING PATH</span><b>PLSR model JSON</b><i>+</i><b>HDF5 / NetCDF / GeoTIFF</b><i>→</i><b>Full-resolution trait map</b><p>The output retains the input scene's CRS, affine transform, dimensions, and pixel grid. No spatial resampling is applied.</p></div></section>
+
+    <!-- Select the saved calibration and source scene before starting the local mapping job. -->
+    <section class="processing-section mapping-setup" id="mapSetup">
+      <div class="section-heading"><div><div class="step-kicker"><span>01</span> MODEL · SCENE · UNITS</div><h2>Prepare a full-resolution mapping run</h2></div><span class="mini-label">LOCAL RASTERIO JOB</span></div>
+      <p class="processing-lead">First run and validate PLSR in the main workbench, then download its reusable mapping model. Mapping requires a spectral-only fit. Your scene must have a CRS and affine georeferencing, plus compatible spectral bands and signal units.</p>
+      <div class="mapping-service-banner" id="mappingServiceStatus" role="status" aria-live="polite">Checking local Canopy service…</div>
+      <div class="mapping-input-grid">
+        <label class="mapping-file-card"><span class="chart-index">CALIBRATION</span><b>Saved Canopy mapping model (.json)</b><input id="mappingModelFile" type="file" accept=".json,application/json" disabled><small id="mappingModelStatus">Download this from a completed spectral-only PLSR run.</small></label>
+        <label class="mapping-file-card"><span class="chart-index">SPECTRAL SCENE</span><b>Georeferenced HDF5 / NetCDF / GeoTIFF</b><input id="mappingSceneFile" type="file" accept=".h5,.hdf5,.nc,.nc4,.tif,.tiff" disabled><small id="mappingSceneStatus">Large scenes stream to temporary local disk in bounded chunks.</small></label>
+      </div>
+      <div class="mapping-options-grid">
+        <label>Raster image subdataset<select id="mappingSubdataset" disabled><option value="0">Select a scene first</option></select></label>
+        <label>Response to map<select id="mappingResponse" disabled><option value="">Load a model first</option></select></label>
+        <label>Output GeoTIFF name<input id="mappingOutputName" type="text" value="canopy_trait_prediction.tif"></label>
+        <label>Source value scale<input id="mappingValueScale" type="number" step="any" value="1"><small>Applied before the saved model. Example: integer reflectance × 0.0001.</small></label>
+        <label>Source value offset<input id="mappingValueOffset" type="number" step="any" value="0"><small>Applied after scale, in model signal units.</small></label>
+      </div>
+      <label class="mapping-confirm"><input id="mappingBandOrderConfirm" type="checkbox"> Wavelength metadata are unavailable: I confirm that raster bands match the saved model's exact band order.</label>
+      <dl id="mappingSceneMetadata" class="local-raster-metadata" hidden></dl>
+      <p class="mapping-warning"><b>Georeferencing boundary:</b> this workflow currently requires a CRS and affine transform (for example, an orthorectified GeoTIFF or GDAL HDF5/NetCDF subdataset with a map grid). GCP/RPC-only scenes, swath geolocation arrays, and raw ENVI header/data pairs must first be orthorectified or converted with a sensor-aware tool.</p>
+      <div class="local-job-actions"><button id="runMappingJob" class="primary-btn" type="button" disabled>Map full-resolution scene <span>→</span></button><span id="mappingReadiness" role="status" aria-live="polite">Start Canopy with Canopy.command or Canopy.bat to enable the local mapper.</span></div>
+      <div class="local-job-progress" id="mappingProgress" hidden><div><span id="mappingProgressBar"></span></div><p id="mappingProgressText"></p></div>
+      <div class="mapping-complete" id="mappingComplete" hidden><div><b id="mappingCompleteTitle">Map ready</b><p id="mappingCompleteSummary"></p></div><a id="openMapInspector" class="primary-btn">Inspect map and spectra <span>↗</span></a></div>
+    </section>
+
+    <!-- Result inspector: the full map stays on disk; only an overview and selected spectra reach this page. -->
+    <section class="processing-section map-inspector" id="mapInspector" hidden>
+      <div class="section-heading"><div><div class="step-kicker"><span>02</span> INSPECT · QUERY · EXPORT</div><h2 id="inspectorTitle">Predicted trait map</h2></div><span class="mini-label">FULL-RESOLUTION GEOTIFF</span></div>
+      <div class="map-inspector-actions"><p id="inspectorSummary"></p><a id="downloadPredictionMap" class="outline-btn" download>↓ Download full-resolution GeoTIFF</a><button id="downloadMapMetadata" class="outline-btn" type="button">↓ Export map metadata</button></div>
+      <div class="map-inspector-grid">
+        <article class="map-display-card"><div class="map-display-heading"><div><span class="chart-index">MAP</span><h3>Prediction overview</h3></div><span id="mapViewMode" class="mini-label">CLICK A PIXEL</span></div><div class="map-canvas-wrap"><canvas id="mappingPreview" tabindex="0" aria-label="Predicted trait map overview. Click a pixel to inspect its spectrum; draw an ROI to summarize an area."></canvas></div><div class="map-preview-legend"><span id="mapPreviewMin"></span><i></i><span id="mapPreviewMax"></span><span id="mapPreviewValid"></span></div><div class="map-interaction-tools"><button id="toggleRoiDraw" class="outline-btn" type="button">Draw ROI</button><button id="finishRoi" class="outline-btn" type="button" disabled>Summarize ROI</button><button id="clearRoi" class="quiet-btn" type="button" disabled>Clear</button><span id="mapPixelStatus" role="status" aria-live="polite">Click a map pixel or draw a polygon ROI.</span></div></article>
+        <aside class="map-metadata-card"><div class="map-display-heading"><div><span class="chart-index">INFO</span><h3>Scene and model</h3></div></div><dl id="mapMetadataDetails" class="map-metadata-details"></dl><details><summary>Source raster metadata</summary><pre id="mapRawMetadata"></pre></details></aside>
+      </div>
+      <article class="map-spectrum-card"><div class="map-display-heading"><div><span class="chart-index">SPECTRUM</span><h3 id="inspectedSpectrumTitle">Pixel or ROI spectrum</h3></div><button id="downloadSpectrumCsv" class="outline-btn" type="button" disabled>↓ Export spectrum CSV</button></div><div class="map-spectrum-canvas-wrap"><canvas id="mapSpectrumPlot" aria-label="Selected pixel or ROI spectral profile"></canvas></div><div id="spectrumMetadataLine" class="spectrum-metadata-line">Select one map pixel or draw a region of interest.</div></article>
+    </section>
+    <footer class="footer"><span>CANOPY <b>·</b> LOCAL SPATIAL MAPPING</span><span>Full-resolution prediction · local files</span><a href="#top">Back to top ↑</a></footer>
+  </main>
+</div>
+<script src="theme.js"></script><script src="local-mapping.js"></script>
+</body>
+</html>

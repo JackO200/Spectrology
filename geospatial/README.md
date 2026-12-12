@@ -82,3 +82,29 @@ documents HyTools. HyTools supports ENVI, NEON AOP HDF5, EMIT NetCDF, and AVIRIS
 NetCDF workflows, including spectral resampling, BRDF/topographic correction,
 sunglint correction, masking, and chunk/pixel extraction. It is a separate
 Python package; Canopy does not import or execute it inside the browser.
+
+
+## Native-resolution PLSR mapping in Canopy
+
+The optional local service can apply a saved Canopy PLSR model to every valid
+pixel in a georeferenced scene. Run Canopy with `Canopy.command` (macOS) or
+`Canopy.bat` (Windows), fit a spectral-only PLSR model in the browser, and save
+the reusable mapping JSON from its results. Open `mapping.html`, select that
+model and a GDAL-readable HDF5/NetCDF image subdataset or a multiband GeoTIFF,
+choose the response, and set any integer-to-reflectance scale/offset.
+
+`predict_raster.py` processes windows bounded to roughly 16,384 pixels, writes a
+Float32 prediction band with the source dimensions, CRS, and affine transform,
+and builds display overviews without changing the native prediction grid. The
+separate browser inspector downloads only a small overview and requests selected
+pixel or ROI spectra from disk. It exports the full GeoTIFF, map metadata, and
+spectrum CSV. Source and output files are temporary and deleted when the local
+service exits; download the map before closing the launcher.
+
+The source must already have a CRS and affine transform. Raw swaths with only
+GCP/RPC/geolocation arrays, unsupported GDAL drivers, and multi-file ENVI
+scenes must first be orthorectified or converted with an appropriate
+sensor-aware workflow. This tool does not calibrate raw digital numbers, apply
+quality masks, correct atmospheric/BRDF effects, reproject, or estimate
+pixel-level uncertainty. Confirm band alignment, signal scaling, and model
+transferability for the target scene.

@@ -35,6 +35,7 @@ PORT = 8765
 UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024
 ACTIVE_UPLOADS: dict[str, dict] = {}
 JOBS: dict[str, dict] = {}
+MAPS: dict[str, dict] = {}
 STATE_LOCK = threading.Lock()
 JOB_SEMAPHORE = threading.Semaphore(1)
 WORK_DIR = Path(tempfile.mkdtemp(prefix="canopy-local-"))
@@ -56,6 +57,17 @@ def load_preparer():
     spec = importlib.util.spec_from_file_location("canopy_prepare_hdf5", module_path)
     if spec is None or spec.loader is None:
         raise RuntimeError("The Rasterio preparation module could not be found.")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def load_mapper():
+    """Import the optional windowed PLSR raster mapper only when needed."""
+    module_path = ROOT / "geospatial" / "predict_raster.py"
+    spec = importlib.util.spec_from_file_location("canopy_predict_raster", module_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("The local raster prediction module could not be found.")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -91,8 +103,9 @@ class CanopyHandler(SimpleHTTPRequestHandler):
 
     def read_json(self):
         length = int(self.headers.get("Content-Length", "0"))
-        if not 0 < length <= 1024 * 1024:
-            raise ValueError("The JSON request must be between 1 byte and 1 MB.")
+        # A saved PLSR model stores one coefficient per spectral band/response.
+        if not 0 < length <= 16 * 1024 * 1024:
+            raise ValueError("The JSON request must be between 1 byte and 16 MB.")
         return json.loads(self.rfile.read(length))
 
     def do_GET(self):
@@ -119,6 +132,18 @@ class CanopyHandler(SimpleHTTPRequestHandler):
         if match:
             self.download_job(match.group(1))
             return
+        match = re.fullmatch(r"/api/geospatial/maps/([a-f0-9-]+)/preview", route.path)
+        if match:
+            self.map_preview(match.group(1))
+            return
+        match = re.fullmatch(r"/api/geospatial/maps/([a-f0-9-]+)/pixel", route.path)
+        if match:
+            self.map_pixel(match.group(1), parse_qs(route.query))
+            return
+        match = re.fullmatch(r"/api/geospatial/maps/([a-f0-9-]+)", route.path)
+        if match:
+            self.map_metadata(match.group(1))
+            return
         super().do_GET()
 
     def do_POST(self):
@@ -131,6 +156,13 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             return
         if route.path == "/api/geospatial/jobs":
             self.start_job()
+            return
+        if route.path == "/api/geospatial/map-jobs":
+            self.start_map_job()
+            return
+        match = re.fullmatch(r"/api/geospatial/maps/([a-f0-9-]+)/roi", route.path)
+        if match:
+            self.map_roi(match.group(1))
             return
         self.send_json({"error": "Unknown local API route."}, 404)
 
@@ -233,6 +265,153 @@ class CanopyHandler(SimpleHTTPRequestHandler):
         except (ValueError, TypeError, json.JSONDecodeError) as exc:
             self.send_json({"error": str(exc)}, 400)
 
+    def start_map_job(self):
+        """Validate a saved model and queue native-resolution full-scene prediction."""
+        try:
+            request = self.read_json()
+            upload_id = str(request.get("upload_id", ""))
+            upload = ACTIVE_UPLOADS.get(upload_id)
+            if not upload:
+                raise ValueError("The selected scene upload expired. Select the scene file again.")
+            index = int(request.get("subdataset", 0))
+            if index < 0 or index > len(upload["subdatasets"]):
+                raise ValueError("The selected raster subdataset is not available.")
+            model = request.get("model")
+            if not isinstance(model, dict):
+                raise ValueError("Choose a Canopy mapping-model JSON file.")
+            mapper = load_mapper()
+            mapper.validate_model(model)
+            response_index = int(request.get("response_index", 0))
+            if not 0 <= response_index < len(model["response_names"]):
+                raise ValueError("Choose a response contained in the saved model.")
+            output_name = safe_filename(request.get("output_name", "canopy_trait_prediction.tif"), "canopy_trait_prediction.tif")
+            if Path(output_name).suffix.lower() not in {".tif", ".tiff"}:
+                output_name += ".tif"
+            job_id = str(uuid.uuid4())
+            output_path = WORK_DIR / f"prediction-{job_id}.tif"
+            job = {"job_id": job_id, "kind": "mapping", "stage": "queued", "state": "queued", "progress": 0,
+                   "message": "Model and scene metadata validated; waiting for a processing slot.",
+                   "filename": output_name, "created": time.time()}
+            with STATE_LOCK:
+                JOBS[job_id] = job
+            threading.Thread(target=self.run_map_job, args=(job_id, upload, index, request, output_path),
+                             daemon=True, name=f"canopy-map-{job_id[:8]}").start()
+            self.send_json({"job_id": job_id, "state": "queued", "message": job["message"]}, 202)
+        except (ValueError, TypeError, json.JSONDecodeError) as exc:
+            self.send_json({"error": str(exc)}, 400)
+
+    @staticmethod
+    def run_map_job(job_id: str, upload: dict, subdataset_index: int, request: dict, output_path: Path):
+        """Run a full-resolution map in bounded raster windows and register its inspector session."""
+        JOB_SEMAPHORE.acquire()
+        try:
+            mapper = load_mapper()
+            dataset_name = upload["subdatasets"][subdataset_index - 1] if subdataset_index else None
+            model = request["model"]
+            response_index = int(request["response_index"])
+            with STATE_LOCK:
+                JOBS[job_id].update(state="running", stage="predicting_native_grid", progress=0,
+                                    message="Predicting the native-resolution source grid in bounded windows.")
+            def update_progress(done, total):
+                with STATE_LOCK:
+                    JOBS[job_id].update(progress=round(done / max(total, 1) * 100),
+                                        message=f"Mapped {done:,} of {total:,} raster windows at full source resolution.")
+            summary = mapper.predict_to_geotiff(
+                upload["path"], dataset_name, output_path, model, response_index,
+                bool(request.get("confirm_band_order")),
+                float(request.get("value_scale", 1.0)), float(request.get("value_offset", 0.0)),
+                update_progress,
+            )
+            map_id = job_id
+            map_record = {"map_id": map_id, "path": output_path, "source_path": upload["path"],
+                          "source_filename": upload["filename"], "source_dataset": dataset_name,
+                          "source_indexes": summary["selected_bands_1_based"], "model": model,
+                          "response_index": response_index,
+                          "value_scale": float(request.get("value_scale", 1.0)),
+                          "value_offset": float(request.get("value_offset", 0.0)),
+                          "summary": summary, "filename": safe_filename(request.get("output_name", "canopy_trait_prediction.tif"))}
+            with STATE_LOCK:
+                MAPS[map_id] = map_record
+                JOBS[job_id].update(state="complete", stage="complete", progress=100,
+                                    message="Full-resolution prediction is ready. Open the map inspector to explore pixels and ROIs.",
+                                    summary=summary, output_path=output_path,
+                                    download_url=f"/api/geospatial/download/{job_id}",
+                                    map_url=f"/api/geospatial/maps/{map_id}")
+        except Exception as exc:
+            output_path.unlink(missing_ok=True)
+            with STATE_LOCK:
+                JOBS[job_id].update(state="failed", stage="failed", message=str(exc), error=str(exc))
+        finally:
+            JOB_SEMAPHORE.release()
+
+    def map_metadata(self, map_id: str):
+        with STATE_LOCK:
+            record = MAPS.get(map_id)
+        if not record or not record["path"].exists():
+            self.send_json({"error": "This map session has expired. Run the local mapping workflow again."}, 404)
+            return
+        self.send_json({"map_id": map_id, "filename": record["filename"],
+                        "source_filename": record["source_filename"], "summary": record["summary"],
+                        "model": {"format": record["model"].get("format"),
+                                  "created_at": record["model"].get("created_at"),
+                                  "selected_components": record["model"].get("selected_components"),
+                                  "preprocessing": record["model"].get("preprocessing"),
+                                  "training": record["model"].get("training")},
+                        "download_url": f"/api/geospatial/download/{map_id}",
+                        "preview_url": f"/api/geospatial/maps/{map_id}/preview"})
+
+    def map_preview(self, map_id: str):
+        with STATE_LOCK:
+            record = MAPS.get(map_id)
+        if not record or not record["path"].exists():
+            self.send_json({"error": "This map session has expired."}, 404)
+            return
+        try:
+            values, metadata = load_mapper().preview_values(record["path"])
+            payload = values.astype("<f4", copy=False).tobytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-store")
+            for key, value in metadata.items():
+                self.send_header("X-Canopy-" + key.replace("_", "-"), str(value))
+            self.end_headers()
+            self.wfile.write(payload)
+        except Exception as exc:
+            self.send_json({"error": f"Could not build the display preview: {exc}"}, 500)
+
+    def map_pixel(self, map_id: str, query: dict):
+        with STATE_LOCK:
+            record = MAPS.get(map_id)
+        if not record:
+            self.send_json({"error": "Unknown or expired map session."}, 404)
+            return
+        try:
+            row, col = int(query.get("row", [""])[0]), int(query.get("col", [""])[0])
+            result = load_mapper().pixel_info(record["path"], record["source_path"],
+                record["source_dataset"], record["source_indexes"], record["model"], row, col,
+                record["value_scale"], record["value_offset"])
+            self.send_json(result)
+        except Exception as exc:
+            self.send_json({"error": str(exc)}, 400)
+
+    def map_roi(self, map_id: str):
+        with STATE_LOCK:
+            record = MAPS.get(map_id)
+        if not record:
+            self.send_json({"error": "Unknown or expired map session."}, 404)
+            return
+        try:
+            request = self.read_json()
+            result = load_mapper().roi_spectrum(record["source_path"], record["source_dataset"],
+                record["source_indexes"], request.get("vertices", []),
+                record["value_scale"], record["value_offset"])
+            result.update({"wavelengths": record["model"]["spectral"]["axis_values"],
+                           "wavelength_unit": record["model"]["spectral"]["axis_unit"]})
+            self.send_json(result)
+        except Exception as exc:
+            self.send_json({"error": str(exc)}, 400)
+
     @staticmethod
     def run_job(job_id: str, upload: dict, subdataset_index: int, request: dict, output_path: Path):
         """Run one Rasterio preparation job and publish its status/results to the UI."""
@@ -313,11 +492,16 @@ def rasterio_open_root(path: Path):
 
 def raster_dataset_info(source) -> dict:
     """Collect compact scene metadata without reading image values."""
-    return {"width": source.width, "height": source.height, "bands": source.count,
+    info = {"width": source.width, "height": source.height, "bands": source.count,
             "crs": str(source.crs) if source.crs else None,
             "bounds": list(source.bounds), "transform": list(source.transform)[:6],
             "dtype": list(source.dtypes), "nodata": source.nodata,
             "descriptions": list(source.descriptions), "tags": source.tags()}
+    try:
+        info.update(load_mapper().inspect_source(source))
+    except Exception:
+        pass
+    return info
 
 
 def cleanup():

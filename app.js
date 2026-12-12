@@ -1049,6 +1049,7 @@ json.dumps(result, allow_nan=False)
   // Results view: metrics, plots, caveats, and a downloadable provenance manifest.
   function render(r){
     $('#results').hidden=false;
+    const mappingModelButton=$('#downloadMappingModel');if(mappingModelButton){mappingModelButton.disabled=Boolean(r.metadataPredictors?.length);mappingModelButton.title=r.metadataPredictors?.length?'Mapping models cannot contain additional field-level predictors.': 'Save coefficients, preprocessing, response labels, and spectral-axis metadata for full-resolution local raster mapping.';}
     $('#resultSummary').textContent=`${r.joined} matched samples · ${r.xCols.length} bands · ${r.xAxis.domains.join(' / ')} · ${r.validation==='loo'?(r.groupCol?'leave-one-group-out':'leave-one-out'):(r.groupCol?'repeated '+r.folds+'-fold grouped CV':'repeated '+r.folds+'-fold CV')} validation · ${r.bestComp} components${r.metadataPredictors?.length?` · ${r.metadataPredictors.length} additional predictors`:''}`;
     const trait=$('#traitSelect');trait.innerHTML=r.yCols.map((name,i)=>`<option value="${i}">${esc(name)}</option>`).join('');trait.onchange=()=>renderTrait(r,Number(trait.value));
     drawLoadings(r);renderTrait(r,0);
@@ -1221,12 +1222,19 @@ json.dumps(result, allow_nan=False)
   function downloadBlob(name,blob){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.style.display='none';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);}
   function download(name,text,type='text/plain'){downloadBlob(name,new Blob([text],{type}));}
   function csvText(rows){return rows.map(row=>row.map(value=>`"${String(value??'').replaceAll('"','""')}"`).join(',')).join('\r\n');}
+  /** Export the selected full-data PLSR fit in a portable format for the local Rasterio mapper. */
+  function spatialModelObject(r=state.result){
+    if(!r)throw new Error('Run a PLSR model before exporting a mapping model.');
+    if(r.metadataPredictors?.length)throw new Error('Raster mapping requires a spectral-only model; this fit includes additional predictors.');
+    return {format:'canopy-spatial-model',version:1,model_name:'Canopy PLSR mapping model',created_at:new Date().toISOString(),response_names:r.yCols,selected_components:r.bestComp,spectral:{columns:r.xCols,axis_values:r.xAxis.values,axis_unit:r.xAxis.unit,axis_label:r.xAxis.axisLabel},preprocessing:r.preprocess,spectral_center:r.finalModel.spectralCenter,x_mean:r.finalModel.xMean,coefficients:r.finalModel.coefficients,y_mean:r.finalModel.yMean,response_units:{},additional_predictors:[],input_signal:{measure:$('#signalMeasure').value,unit:$('#signalUnit').value||null},training:{samples:r.joined,source_manifest_created_at:state.manifest?.created_at,validation:r.validation,group_column:r.groupCol||null,cv_metrics:Object.fromEntries(r.yCols.map((name,index)=>[name,r.metrics[index]]))},method:'PLSR NIPALS; final calibration fit to complete matched samples using the selected component count'};
+  }
   function predictionRows(r){const rows=[['sample_id',...r.yCols.flatMap(name=>[`${name}_observed`,`${name}_cv_predicted`])]];r.ids.forEach((id,i)=>rows.push([id,...r.yCols.flatMap((_,j)=>[r.Y[i][j],r.predictions[i][j]])]));return rows;}
   function outputFiles(){
     const r=state.result;if(!r)return [];
     const files=[],add=(name,content)=>files.push({name,content});
     const manifest=JSON.stringify(state.manifest,null,2),predictions=csvText(predictionRows(r));
     add('run_manifest.json',manifest);add('cross_validated_predictions.csv',predictions);
+    if(!r.metadataPredictors?.length)add('spatial_model.json',JSON.stringify(spatialModelObject(r),null,2));
     add('response_metrics.csv',csvText([['response','cv_r2','cv_rmse','cv_bias','samples','components'],...r.yCols.map((name,i)=>[name,r.metrics[i].r2,r.metrics[i].rmse,r.metrics[i].bias,r.joined,r.bestComp])]));
     add('component_validation_scores.csv',csvText([['response','components','cv_r2','cv_rmse','cv_bias','selected'],...r.yCols.flatMap((name,j)=>r.scores[j].map((score,i)=>[name,i+1,score.r2,score.rmse,score.bias,i+1===r.bestComp]))]));
     add('matched_model_matrix.csv',csvText([['sample_id',...r.predictorLabels.map(label=>`X_${label}`),...r.yCols.map(label=>`Y_${label}`)],...r.ids.map((id,i)=>[id,...r.X[i],...r.Y[i]])]));
@@ -1257,6 +1265,7 @@ json.dumps(result, allow_nan=False)
     const centralSize=central.reduce((sum,item)=>sum+item.length,0),end=new Uint8Array(22),ev=new DataView(end.buffer);u32(ev,0,0x06054b50);u16(ev,8,files.length);u16(ev,10,files.length);u32(ev,12,centralSize);u32(ev,16,offset);parts.push(...central,end);return new Blob(parts,{type:'application/zip'});
   }
   $('#downloadPredictions').addEventListener('click',()=>{const r=state.result;if(r)download('canopy_cv_predictions.csv',csvText(predictionRows(r)),'text/csv');});
+  $('#downloadMappingModel')?.addEventListener('click',()=>{try{download('canopy_spatial_model.json',JSON.stringify(spatialModelObject(),null,2),'application/json');}catch(error){setNotice(error.message,'error');}});
   $('#downloadManifest').addEventListener('click',()=>{if(state.manifest)download('canopy_run_manifest.json',JSON.stringify(state.manifest,null,2),'application/json');});
   $('#downloadBundle').addEventListener('click',async()=>{const files=outputFiles();if(!files.length)return;try{if(state.mapResult){const raster=await spatialGeoTIFFBlob(),mapCanvasBlob=await new Promise((resolve,reject)=>$('#spatialMapCanvas').toBlob(blob=>blob?resolve(blob):reject(new Error('Could not render the spatial map image.')),'image/png'));files.push({name:`spatial/${state.mapResult.response.replace(/[^a-z0-9_-]+/gi,'_')}_prediction.tif`,content:new Uint8Array(await raster.arrayBuffer())},{name:'spatial/prediction_map_preview.png',content:new Uint8Array(await mapCanvasBlob.arrayBuffer())});files[0].content=JSON.stringify(state.manifest,null,2);}downloadBlob('canopy_plsr_outputs.zip',zipStored(files));}catch(error){setNotice(`Could not package all outputs: ${error.message}`,'error');}});
   $('#copyTemplate').addEventListener('click',async()=>{const t=document.querySelector('#customAnalysis .code-card pre').innerText;try{await navigator.clipboard.writeText(t);$('#copyTemplate').textContent='COPIED';setTimeout(()=>$('#copyTemplate').textContent='COPY TEMPLATE',1200);}catch{setNotice('Clipboard access is unavailable. Select and copy the starter code.');}});
