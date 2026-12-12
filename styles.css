@@ -763,3 +763,9 @@ html[data-theme="dark"] .data-workflow-table th,html[data-theme="dark"] .data-wo
 html[data-theme="dark"] .data-workflow-table tbody tr:nth-child(even){background:#202c24}
 html[data-theme="dark"] .mapping-data-note{background:#202c24;color:#d0ddd1}
 @media(max-width:760px){.data-workflow-table{min-width:680px}.example-data-links ul{grid-template-columns:1fr}}
+
+/* Dark mode: darken outlined controls so pale labels never sit on white boxes. */
+html[data-theme="dark"] .outline-btn{background:#25372b;border-color:#718a75;color:#edf5ee}
+html[data-theme="dark"] .outline-btn:hover:not(:disabled){background:#304638;border-color:#a1c5a4;color:#fff}
+html[data-theme="dark"] .outline-btn:focus-visible{outline:3px solid #e3c48e;outline-offset:2px}
+html[data-theme="dark"] .quiet-btn,html[data-theme="dark"] .text-link{color:#d8e6d9}
