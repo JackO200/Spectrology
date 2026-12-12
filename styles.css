@@ -504,6 +504,23 @@ html[data-theme="dark"] .drop-zone strong,html[data-theme="dark"] .card-top p,ht
 html[data-theme="dark"] input,html[data-theme="dark"] select,html[data-theme="dark"] textarea{background:#18221c;color:#e0e8e0;border-color:#46554a}html[data-theme="dark"] input::placeholder{color:#89968b}
 html[data-theme="dark"] .response-select,html[data-theme="dark"] .metadata-select,html[data-theme="dark"] .try-proxy-option,html[data-theme="dark"] .practice-note,html[data-theme="dark"] .processing-note,html[data-theme="dark"] .local-bounds-fields{background:#202c24;border-color:#3a493e;color:#c1ccc2}
 html[data-theme="dark"] .practice-guide,html[data-theme="dark"] .norway-practice .practice-guide,html[data-theme="dark"] .reading-caveat,html[data-theme="dark"] .processing-card,html[data-theme="dark"] .local-processing-card{border-color:#39483d}
+/* Keep reading and practice cards dark in dark mode, with readable neutral copy. */
+html[data-theme="dark"] .reading-grid#readingTrack>a{background:#202c24;border-color:#3a493e;color:#e4ece5}
+html[data-theme="dark"] .reading-grid#readingTrack b{color:#edf3ed}
+html[data-theme="dark"] .reading-grid#readingTrack small,html[data-theme="dark"] .reading-grid#readingTrack .reading-note{color:#bdcbbf}
+html[data-theme="dark"] .reading-grid#readingTrack .reading-type{color:#a8c9ad}
+html[data-theme="dark"] .practice-section{background:#1d2922;border-color:#34443a}
+html[data-theme="dark"] .practice-guide{background:#202c24;border-color:#3a493e}
+html[data-theme="dark"] .practice-guide li b{color:#e5eee6}
+html[data-theme="dark"] .practice-guide li span,html[data-theme="dark"] .guide-heading{color:#c0cdc1}
+html[data-theme="dark"] .guide-heading a,html[data-theme="dark"] .practice-guide code{color:#b5d8ba}
+html[data-theme="dark"] .practice-note{background:#29362c;color:#d0d9ce}
+html[data-theme="dark"] .practice-note b{color:#e1c08f}
+html[data-theme="dark"] .dataset-cite,html[data-theme="dark"] .dataset-cite a{color:#c0cdc1}
+html[data-theme="dark"] .processing-paper-grid>a{background:#202c24;border-color:#3a493e}
+html[data-theme="dark"] .processing-paper-grid b{color:#edf3ed}
+html[data-theme="dark"] .processing-paper-grid small,html[data-theme="dark"] .processing-paper-grid p{color:#bdcbbf}
+html:not(.local-runtime-ready) .engine-badge,html:not(.local-runtime-ready) a[href*="processing.html"],html:not(.local-runtime-ready) a[href*="mapping.html"]{display:none!important}
 html[data-theme="dark"] .table-head,html[data-theme="dark"] .table-preview>div:not(.table-title),html[data-theme="dark"] .data-table th,html[data-theme="dark"] .data-table td,html[data-theme="dark"] .prediction-matrix th,html[data-theme="dark"] .correlation-matrix th,html[data-theme="dark"] .correlation-matrix td{border-color:#405045}
 html[data-theme="dark"] .correlation-matrix th,html[data-theme="dark"] .prediction-matrix th,html[data-theme="dark"] .data-table th{background:#243229;color:#d2ded3}
 html[data-theme="dark"] .correlation-domain{background:#2a3d30;color:#b9d1bc}html[data-theme="dark"] .scene-spectrum-plot,html[data-theme="dark"] .chart-plot,html[data-theme="dark"] .correlation-table-scroll,html[data-theme="dark"] .prediction-matrix-scroll{background:#1a241e}
