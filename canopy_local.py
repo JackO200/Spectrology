@@ -1,0 +1,357 @@
+"""Canopy's loopback-only web host and small local raster job service.
+
+The browser continues to run compact PLSR sessions locally. This optional
+standard-library HTTP service hosts the same pages and exposes a tiny job API
+for large GDAL/Rasterio work, so hyperspectral files can be processed in
+bounded windows without Pyodide or a remote server. The service binds only to
+127.0.0.1 and keeps uploads/results in a temporary directory removed at exit.
+
+Start it with ``python canopy_local.py --open`` or the included desktop
+launcher. Directly opening index.html cannot start a Python process: browsers
+intentionally prevent web pages from launching arbitrary local programs.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import re
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import uuid
+import webbrowser
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, quote, unquote, urlparse
+
+
+ROOT = Path(__file__).resolve().parent
+HOST = "127.0.0.1"
+PORT = 8765
+UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024
+ACTIVE_UPLOADS: dict[str, dict] = {}
+JOBS: dict[str, dict] = {}
+STATE_LOCK = threading.Lock()
+JOB_SEMAPHORE = threading.Semaphore(1)
+WORK_DIR = Path(tempfile.mkdtemp(prefix="canopy-local-"))
+
+
+def rasterio_info() -> dict:
+    """Report optional local geospatial capabilities without importing on app start."""
+    try:
+        import rasterio
+        return {"available": True, "version": rasterio.__version__, "gdal": rasterio.__gdal_version__}
+    except Exception as exc:
+        return {"available": False, "install": "python -m pip install -r geospatial/requirements.txt",
+                "message": str(exc)}
+
+
+def load_preparer():
+    """Import the optional Rasterio helper only when a geospatial endpoint is used."""
+    module_path = ROOT / "geospatial" / "prepare_hdf5.py"
+    spec = importlib.util.spec_from_file_location("canopy_prepare_hdf5", module_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("The Rasterio preparation module could not be found.")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def safe_filename(value: str, default: str = "scene") -> str:
+    """Discard directory components and characters unsafe for a local output path."""
+    name = Path(unquote(value)).name
+    name = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._")
+    return name or default
+
+
+def json_bytes(value) -> bytes:
+    """Serialize metadata while making GDAL/numpy scalar values JSON-safe."""
+    return json.dumps(value, default=lambda item: item.item() if hasattr(item, "item") else str(item),
+                      allow_nan=False).encode("utf-8")
+
+
+class CanopyHandler(SimpleHTTPRequestHandler):
+    """Serve the static workbench plus local-only JSON, upload, job, and download routes."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(ROOT), **kwargs)
+
+    def send_json(self, value, status=200):
+        body = json_bytes(value)
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def read_json(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        if not 0 < length <= 1024 * 1024:
+            raise ValueError("The JSON request must be between 1 byte and 1 MB.")
+        return json.loads(self.rfile.read(length))
+
+    def do_GET(self):
+        route = urlparse(self.path)
+        if route.path.startswith("/api/") and not self.local_request_allowed():
+            self.send_json({"error": "Local API requests must come from the Canopy page on this computer."}, 403)
+            return
+        if route.path == "/api/health":
+            self.send_json({"service": "canopy-local", "status": "ready", "version": "0.2.0",
+                            "rasterio": rasterio_info(), "jobs_supported": True})
+            return
+        match = re.fullmatch(r"/api/geospatial/uploads/([a-f0-9-]+)", route.path)
+        if match:
+            self.get_upload_metadata(match.group(1), parse_qs(route.query))
+            return
+        match = re.fullmatch(r"/api/geospatial/jobs/([a-f0-9-]+)", route.path)
+        if match:
+            with STATE_LOCK:
+                job = JOBS.get(match.group(1))
+                payload = dict(job) if job else None
+            self.send_json(payload or {"error": "Unknown local job ID."}, 200 if payload else 404)
+            return
+        match = re.fullmatch(r"/api/geospatial/download/([a-f0-9-]+)", route.path)
+        if match:
+            self.download_job(match.group(1))
+            return
+        super().do_GET()
+
+    def do_POST(self):
+        if not self.local_request_allowed():
+            self.send_json({"error": "Local API requests must come from the Canopy page on this computer."}, 403)
+            return
+        route = urlparse(self.path)
+        if route.path == "/api/geospatial/uploads":
+            self.upload_scene()
+            return
+        if route.path == "/api/geospatial/jobs":
+            self.start_job()
+            return
+        self.send_json({"error": "Unknown local API route."}, 404)
+
+    def local_request_allowed(self) -> bool:
+        """Reject cross-site browser requests and suspicious Host headers."""
+        host = self.headers.get("Host", "").lower()
+        if host not in {f"{HOST}:{PORT}", f"localhost:{PORT}"}:
+            return False
+        origin = self.headers.get("Origin")
+        return origin is None or origin.lower() in {f"http://{HOST}:{PORT}", f"http://localhost:{PORT}"}
+
+    def upload_scene(self):
+        """Stream one user-selected local file to temporary disk in bounded chunks."""
+        raster = rasterio_info()
+        if not raster["available"]:
+            self.send_json({"error": "Rasterio is not installed in Canopy's local environment.",
+                            "install": raster["install"]}, 503)
+            return
+        try:
+            remaining = int(self.headers.get("Content-Length", "0"))
+            if remaining <= 0:
+                raise ValueError("No scene bytes were received.")
+            free_bytes = shutil.disk_usage(WORK_DIR).free
+            if remaining > free_bytes - min(256 * 1024 * 1024, free_bytes // 10):
+                raise ValueError("There is not enough free disk space for a temporary local copy of this scene.")
+            filename = safe_filename(self.headers.get("X-Canopy-Filename", "scene.h5"))
+            suffix = Path(filename).suffix[:12]
+            if suffix.lower() not in {".h5", ".hdf5", ".nc", ".nc4", ".tif", ".tiff"}:
+                raise ValueError("Choose an HDF5, NetCDF, or GeoTIFF scene file.")
+            upload_id = str(uuid.uuid4())
+            path = WORK_DIR / f"upload-{upload_id}{suffix}"
+            with path.open("wb") as target:
+                while remaining:
+                    chunk = self.rfile.read(min(UPLOAD_CHUNK_BYTES, remaining))
+                    if not chunk:
+                        raise ValueError("The scene upload ended before all bytes arrived.")
+                    target.write(chunk)
+                    remaining -= len(chunk)
+            try:
+                with rasterio_open_root(path) as root:
+                    subdatasets = list(root.subdatasets)
+                    root_info = raster_dataset_info(root)
+            except Exception:
+                subdatasets, root_info = [], None
+            with STATE_LOCK:
+                ACTIVE_UPLOADS[upload_id] = {"path": path, "filename": filename,
+                                             "subdatasets": subdatasets, "created": time.time()}
+            self.send_json({"upload_id": upload_id, "filename": filename,
+                            "bytes": path.stat().st_size, "subdatasets": subdatasets,
+                            "root_metadata": root_info,
+                            "note": "Choose the reflectance image subdataset; HDF5 containers may also list masks and geolocation arrays."}, 201)
+        except ValueError as exc:
+            self.send_json({"error": str(exc)}, 400)
+        except Exception as exc:
+            self.send_json({"error": f"Local scene upload failed: {exc}"}, 500)
+
+    def get_upload_metadata(self, upload_id: str, query: dict):
+        """Inspect the chosen image subdataset without reading raster pixels."""
+        upload = ACTIVE_UPLOADS.get(upload_id)
+        if not upload or not upload["path"].exists():
+            self.send_json({"error": "This temporary upload expired. Select the source file again."}, 404)
+            return
+        try:
+            rasterio = import_rasterio()
+            index = int(query.get("subdataset", ["0"])[0])
+            if index < 0 or index > len(upload["subdatasets"]):
+                raise ValueError(f"Choose a subdataset from 1 to {len(upload['subdatasets'])}, or 0 for the root raster.")
+            target = upload["subdatasets"][index - 1] if index else upload["path"]
+            with rasterio.open(target) as src:
+                info = raster_dataset_info(src)
+            self.send_json({"upload_id": upload_id, "filename": upload["filename"],
+                            "subdataset": index, "metadata": info})
+        except Exception as exc:
+            self.send_json({"error": f"Could not inspect that subdataset: {exc}"}, 400)
+
+    def start_job(self):
+        """Validate an explicit crop/resampling request and queue it as a local job."""
+        try:
+            request = self.read_json()
+            upload_id = str(request.get("upload_id", ""))
+            upload = ACTIVE_UPLOADS.get(upload_id)
+            if not upload:
+                raise ValueError("The selected source is no longer available. Upload it again.")
+            index = int(request.get("subdataset", 0))
+            if index < 0 or index > len(upload["subdatasets"]):
+                raise ValueError("The selected subdataset number is not available in this file.")
+            output_name = safe_filename(request.get("output_name", "canopy_prepared_scene.tif"), "scene.tif")
+            if Path(output_name).suffix.lower() not in {".tif", ".tiff"}:
+                output_name += ".tif"
+            job_id = str(uuid.uuid4())
+            output_path = WORK_DIR / f"output-{job_id}.tif"
+            job = {"job_id": job_id, "stage": "queued", "state": "queued", "progress": 0,
+                   "message": "Validated local raster job; waiting for a processing slot.",
+                   "filename": output_name, "created": time.time()}
+            with STATE_LOCK:
+                JOBS[job_id] = job
+            threading.Thread(target=self.run_job, args=(job_id, upload, index, request, output_path),
+                             daemon=True, name=f"canopy-raster-{job_id[:8]}").start()
+            self.send_json({"job_id": job_id, "state": "queued", "message": job["message"]}, 202)
+        except (ValueError, TypeError, json.JSONDecodeError) as exc:
+            self.send_json({"error": str(exc)}, 400)
+
+    @staticmethod
+    def run_job(job_id: str, upload: dict, subdataset_index: int, request: dict, output_path: Path):
+        """Run one Rasterio preparation job and publish its status/results to the UI."""
+        # Keep memory-heavy hyperspectral decoding serialized on this workstation.
+        JOB_SEMAPHORE.acquire()
+        try:
+            helper = load_preparer()
+            source_target = upload["subdatasets"][subdataset_index - 1] if subdataset_index else upload["path"]
+            factor = int(request.get("factor", 1))
+            if factor < 1:
+                raise ValueError("The decimation factor must be a positive integer.")
+            bands_text = str(request.get("bands", "")).strip()
+            output_name = safe_filename(request.get("output_name", "canopy_prepared_scene.tif"), "scene.tif")
+            with import_rasterio().open(source_target) as source:
+                indexes = [int(value.strip()) for value in bands_text.split(",") if value.strip()] if bands_text else list(range(1, source.count + 1))
+                if not indexes or any(value < 1 or value > source.count for value in indexes):
+                    raise ValueError(f"Bands must be comma-separated numbers from 1 to {source.count}.")
+                raw_bounds = request.get("bounds")
+                bounds = tuple(float(value) for value in raw_bounds) if raw_bounds else None
+                crop = helper.clipped_window(source, bounds)
+                with STATE_LOCK:
+                    JOBS[job_id].update(state="running", stage="reading_windows", progress=0,
+                                        message="Reading source windows and writing tiled output.")
+                def update_progress(done, total):
+                    with STATE_LOCK:
+                        JOBS[job_id].update(progress=round(done / max(total, 1) * 100),
+                                            message=f"Processed {done:,} of {total:,} raster windows.")
+                summary = helper.write_windowed(source, output_path, indexes, crop, factor,
+                                                request.get("resampling"), update_progress)
+            summary.update({"source_file": upload["filename"], "subdataset": subdataset_index,
+                            "rasterio": rasterio_info(), "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+            with STATE_LOCK:
+                JOBS[job_id].update(state="complete", stage="complete", progress=100,
+                                    message="GeoTIFF is ready to download and open in Canopy.",
+                                    summary=summary, download_url=f"/api/geospatial/download/{job_id}",
+                                    output_path=output_path)
+        except Exception as exc:
+            with STATE_LOCK:
+                JOBS[job_id].update(state="failed", stage="failed", message=str(exc), error=str(exc))
+        finally:
+            JOB_SEMAPHORE.release()
+
+    def download_job(self, job_id: str):
+        """Stream the completed tiled GeoTIFF to the browser without buffering it in RAM."""
+        with STATE_LOCK:
+            job = JOBS.get(job_id)
+            output_path = job.get("output_path") if job and job.get("state") == "complete" else None
+            filename = job.get("filename", "canopy_scene.tif") if job else "canopy_scene.tif"
+        if not output_path or not output_path.exists():
+            self.send_json({"error": "The output for this local job is not ready or has expired."}, 404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "image/tiff")
+        self.send_header("Content-Length", str(output_path.stat().st_size))
+        self.send_header("Content-Disposition", f'attachment; filename="{quote(filename)}"')
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        with output_path.open("rb") as source:
+            shutil.copyfileobj(source, self.wfile, length=UPLOAD_CHUNK_BYTES)
+
+    def log_message(self, format, *args):
+        sys.stderr.write(f"[Canopy local] {self.address_string()} {format % args}\n")
+
+
+def import_rasterio():
+    """Raise a friendly capability-specific message if optional Rasterio is absent."""
+    try:
+        import rasterio
+        return rasterio
+    except Exception as exc:
+        raise RuntimeError("Rasterio is not installed. Use the local launcher or install geospatial/requirements.txt.") from exc
+
+
+def rasterio_open_root(path: Path):
+    """Open a GDAL dataset lazily through Rasterio."""
+    return import_rasterio().open(path)
+
+
+def raster_dataset_info(source) -> dict:
+    """Collect compact scene metadata without reading image values."""
+    return {"width": source.width, "height": source.height, "bands": source.count,
+            "crs": str(source.crs) if source.crs else None,
+            "bounds": list(source.bounds), "transform": list(source.transform)[:6],
+            "dtype": list(source.dtypes), "nodata": source.nodata,
+            "descriptions": list(source.descriptions), "tags": source.tags()}
+
+
+def cleanup():
+    """Remove temporary user uploads and generated scenes when the local app exits."""
+    shutil.rmtree(WORK_DIR, ignore_errors=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Start Canopy's loopback-only local web app and raster job service.")
+    parser.add_argument("--host", default=HOST, help="Loopback host only; other network interfaces are not supported.")
+    parser.add_argument("--port", type=int, default=PORT)
+    parser.add_argument("--open", action="store_true", help="Open the local Canopy page in the default browser.")
+    args = parser.parse_args()
+    if args.host not in {"127.0.0.1", "localhost"}:
+        raise SystemExit("For safety, Canopy local mode can bind only to 127.0.0.1.")
+    try:
+        server = ThreadingHTTPServer((HOST, args.port), CanopyHandler)
+    except OSError as exc:
+        raise SystemExit(f"Canopy could not start on http://{HOST}:{args.port}: {exc}") from exc
+    url = f"http://{HOST}:{args.port}/index.html"
+    print(f"Canopy local app: {url}")
+    print("Local files stay on this computer. Press Ctrl-C in this terminal to stop.")
+    status = rasterio_info()
+    print(f"Rasterio: {status.get('version') if status['available'] else 'not installed (browser PLSR still works)'}")
+    if args.open:
+        threading.Timer(0.7, lambda: webbrowser.open(url)).start()
+    try:
+        server.serve_forever(poll_interval=0.5)
+    except KeyboardInterrupt:
+        print("\nStopping Canopy local app…")
+    finally:
+        server.server_close()
+        cleanup()
+
+
+if __name__ == "__main__":
+    main()

@@ -76,7 +76,7 @@ def clipped_window(src, bounds: tuple[float, float, float, float] | None) -> Win
 
 
 def write_windowed(source, output: Path, indexes: list[int], crop: Window, factor: int,
-                   resampling_name: str | None = None) -> dict:
+                   resampling_name: str | None = None, progress_callback=None) -> dict:
     """Write a cropped/decimated raster in bounded 256-pixel output windows."""
     out_width = max(1, math.ceil(crop.width / factor))
     out_height = max(1, math.ceil(crop.height / factor))
@@ -123,6 +123,9 @@ def write_windowed(source, output: Path, indexes: list[int], crop: Window, facto
         # Limit each decoded hyperspectral chunk to roughly one million
         # band-pixels, even when the cube contains hundreds of bands.
         window_height = max(16, min(256, (1_000_000 // (256 * len(indexes)) // 16) * 16))
+        tile_rows = math.ceil(out_height / window_height)
+        tile_columns = math.ceil(out_width / 256)
+        completed_windows = 0
         for row in range(0, out_height, window_height):
             for col in range(0, out_width, 256):
                 height = min(window_height, out_height - row)
@@ -146,6 +149,9 @@ def write_windowed(source, output: Path, indexes: list[int], crop: Window, facto
                 if block_mask.any():
                     destination.write_mask((~np.any(block_mask, axis=0)).astype("uint8") * 255,
                                            window=Window(col, row, width, height))
+                completed_windows += 1
+                if progress_callback:
+                    progress_callback(completed_windows, tile_rows * tile_columns)
 
         factors = [value for value in (2, 4, 8, 16) if min(out_width, out_height) // value >= 1]
         if factors:

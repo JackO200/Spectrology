@@ -25,13 +25,32 @@
     <div class="sidebar-bottom"><div class="field-note"><div class="note-top"><span class="tiny-leaf">✳</span> LOCAL TOOLKIT</div><p>Python preparation and correction tools run outside the static browser app. Your source cubes stay on your workstation.</p><a href="index.html#workflow">Return to analysis <span>↗</span></a></div><div class="sidebar-meta"><span class="status-dot"></span> Local Python · files stay on this device</div></div>
   </aside>
   <main id="top" class="main-content">
-    <header class="topbar"><div class="breadcrumb">SPECTRAL ECOLOGY <span>/</span> IN-HOUSE PROCESSING</div><div class="top-actions"><a class="outline-btn" href="examples.html">Guided examples ↗</a><a class="primary-btn top-start" href="index.html#workflow">Open analysis <span>→</span></a></div></header>
+    <header class="topbar"><div class="breadcrumb">SPECTRAL ECOLOGY <span>/</span> IN-HOUSE PROCESSING</div><div class="top-actions"><a class="outline-btn" href="examples.html">Guided examples ↗</a><a class="primary-btn top-start" href="index.html#workflow">Open analysis <span>→</span></a><a class="engine-badge" id="localEngineStatus" href="#large-scenes">Checking local engine…</a><button class="theme-toggle" id="themeToggle" type="button" aria-pressed="false">◐ Dark mode</button></div></header>
     <section class="hero processing-hero"><div class="hero-copy"><div class="eyebrow"><span class="eyebrow-line"></span> LOCAL PYTHON TOOLKIT</div><h1>Prepare the scene.<br><em>Keep the method visible.</em></h1><p class="hero-sub">Optional command-line workflows for large sensor files and in-house spectral correction. Run them on your computer, record choices and outputs, then bring a prepared raster or table into Canopy.</p><div class="hero-tags"><span>⌘ RASTER WINDOWS</span><span>◈ HYPERSPECTRAL CORRECTION</span><span>◎ LOCAL FILES</span></div></div><div class="processing-hero-card"><span class="settings-kicker">A REPRODUCIBLE HANDOFF</span><div><b>Raw sensor file</b><i>→</i><b>Prepared / corrected data</b><i>→</i><b>Canopy analysis</b></div><p>Keep the original, command/configuration, package versions, output metadata, and quality-mask decisions together.</p></div></section>
 
     <!-- Rasterio helper: browse HDF5 subdatasets, crop by CRS bounds, and write a windowed GeoTIFF. -->
     <section class="processing-section" id="large-scenes">
       <div class="section-heading"><div><div class="step-kicker"><span>01</span> LARGE SCENES · RASTERIO / GDAL</div><h2>Prepare an HDF5 scene in windows</h2></div><span class="mini-label">OPTIONAL PYTHON MODULE</span></div>
-      <p class="processing-lead">The included <code>geospatial/prepare_hdf5.py</code> helper inspects GDAL-readable HDF5/NetCDF subdatasets, crops by map bounds, optionally decimates spatial resolution, and writes a tiled GeoTIFF a block at a time. It avoids loading the full cube into one NumPy array.</p>
+      <p class="processing-lead">The included <code>geospatial/prepare_hdf5.py</code> helper inspects GDAL-readable HDF5/NetCDF subdatasets, crops by map bounds, optionally decimates spatial resolution, and writes a tiled GeoTIFF a block at a time. It avoids loading the full cube into one NumPy array. Use the Canopy launcher to start the local service behind the workbench; the browser cannot start Python by itself.</p>
+      <!-- Optional local Python raster workflow: file upload is streamed to the loopback service and processed as a queued job. -->
+      <div class="local-processing-card" id="localProcessor">
+        <div class="local-processing-heading"><div><span class="chart-index">LOCAL JOB WORKBENCH</span><h3>Prepare a large scene in Canopy</h3><p>Upload to the local Python service, inspect subdatasets, set a crop/resampling choice, and follow the job to a downloadable GeoTIFF.</p></div><span class="local-job-state" id="localJobState">SERVICE CHECK</span></div>
+        <div id="localServiceBanner" class="local-service-banner" role="status" aria-live="polite">Checking whether Canopy's local service is running…</div>
+        <div class="local-form-grid">
+          <label class="local-file-input">HDF5 / NetCDF / GeoTIFF file<input id="localRasterFile" type="file" accept=".h5,.hdf5,.nc,.nc4,.tif,.tiff" disabled><small id="localUploadMeta">No scene selected.</small></label>
+          <label>Raster subdataset<select id="localSubdataset" disabled><option value="0">Root raster / choose file first</option></select></label>
+          <label>Output file name<input id="localOutputName" value="canopy_prepared_scene.tif" type="text"></label>
+          <label>Spatial reduction<select id="localFactor"><option value="1">1× · native resolution</option><option value="2" selected>2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option></select></label>
+          <label>Resampling<select id="localResampling"><option value="average" selected>Average · continuous reflectance</option><option value="nearest">Nearest · masks / categories</option><option value="bilinear">Bilinear · continuous imagery</option></select></label>
+          <label class="local-band-field">Bands to keep<input id="localBands" type="text" placeholder="All bands · or e.g. 1,2,3,10"></label>
+        </div>
+        <div class="local-bounds-fields"><span>Optional crop bounds · input CRS</span><label>Min X<input id="localMinX" type="number" step="any"></label><label>Min Y<input id="localMinY" type="number" step="any"></label><label>Max X<input id="localMaxX" type="number" step="any"></label><label>Max Y<input id="localMaxY" type="number" step="any"></label><button id="clearLocalBounds" type="button" class="quiet-btn">Use full extent</button></div>
+        <dl id="localRasterMetadata" class="local-raster-metadata" hidden></dl>
+        <div class="local-job-actions"><button id="localPrepareButton" class="primary-btn" type="button" disabled>Prepare local GeoTIFF <span>→</span></button><span id="localJobMessage" role="status" aria-live="polite">Select a file after the local engine is ready.</span></div>
+        <div class="local-job-progress" id="localJobProgress" hidden><div><span id="localJobProgressBar"></span></div><p id="localJobProgressText"></p></div>
+        <div id="localJobResult" class="local-job-result" hidden><div><b id="localJobResultTitle">Prepared scene</b><p id="localJobResultSummary"></p></div><a id="localJobDownload" class="outline-btn" download>↓ Download GeoTIFF</a></div>
+        <p class="local-privacy-note">Files are sent only to the Canopy service bound to this computer. The service keeps temporary uploads and outputs until it is stopped, then removes them. Use <code>Canopy.command</code> on macOS/Linux or <code>Canopy.bat</code> on Windows to start that service and open Canopy.</p>
+      </div>
       <div class="processing-grid">
         <article class="processing-card"><span class="chart-index">SETUP</span><h3>Install in an isolated environment</h3><p>Rasterio depends on GDAL. A conda-forge install is often the simplest option when a system GDAL is already present.</p><pre><code>conda create -n canopy-geo -c conda-forge python=3.12 rasterio
 conda activate canopy-geo</code></pre><p>Or use a virtual environment and the optional dependency file:</p><pre><code>python -m venv .venv
@@ -64,5 +83,6 @@ python -m pip install \
     <footer class="footer"><span>CANOPY <b>·</b> IN-HOUSE SPECTRAL PROCESSING GUIDE</span><span>Optional local Python tools · not run inside the browser</span><a href="#top">Back to top ↑</a></footer>
   </main>
 </div>
+<script src="theme.js"></script><script src="canopy-local.js"></script>
 </body>
 </html>
