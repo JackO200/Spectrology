@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: >-
+  If you use Spectrology in research, please cite this software and retain
+  its license and attribution notices when redistributing it.
+title: Spectrology
+version: 0.1.0
+type: software
+license: BSD-3-Clause
+repository-code: 'https://github.com/JackO200/Spectrology'
+authors:
+  - family-names: Orebaugh
+    given-names: Jack

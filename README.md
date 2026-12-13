@@ -13,6 +13,14 @@ The project is designed to make analysis choices visible and repeatable: input m
 
 The local launcher creates a `.venv`, installs the dependencies in `geospatial/requirements.txt` if needed, starts a loopback-only service, and opens Spectrology. Files used by the local workflows stay on the computer; temporary job files are removed when the service exits, so download results before closing it. The browser loads its Python runtime from a CDN but does not upload the analysis tables to Spectrology servers.
 
+## License and citation
+
+Spectrology's original source code and project documentation are licensed under the [BSD 3-Clause License](LICENSE). You may use, modify, and redistribute them, provided redistributions retain the copyright notice, license conditions, and disclaimer. The license also prohibits using the copyright holder's or contributors' names to endorse derived products without permission.
+
+If you use Spectrology in research, please cite it using [`CITATION.cff`](CITATION.cff). This citation request is separate from the license's redistribution requirements.
+
+The project license does not replace licenses or attribution requirements for third-party datasets, dependencies, or other included materials. See the relevant example guides and source dataset terms before reusing those materials.
+
 ## Main analysis: spectral data to traits
 
 1. Load an X table with one row per sample, a shared sample ID, and numeric spectral bands. Load a Y table with the same IDs and one or more numeric traits or reference-spectrum columns.
