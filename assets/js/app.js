@@ -50,7 +50,7 @@ from typing import Any, Callable
 import numpy as np
 
 
-ProgressCallback = Callable[[int, int], None]
+ProgressCallback = Callable[..., None]
 
 
 def _missing(value: Any) -> bool:
@@ -388,6 +388,138 @@ def _folds_for_run(
     return folds
 
 
+def _mean_abs_smd(left: np.ndarray, right: np.ndarray) -> float | None:
+    """Return mean absolute standardized mean difference across predictor columns."""
+    if len(left) < 2 or len(right) < 2:
+        return None
+    pooled = np.sqrt((left.var(axis=0, ddof=1) + right.var(axis=0, ddof=1)) / 2.0)
+    pooled[~np.isfinite(pooled) | (pooled < 1e-12)] = 1.0
+    return float(np.mean(np.abs((left.mean(axis=0) - right.mean(axis=0)) / pooled)))
+
+
+def _pairwise_group_transfer(
+    x: np.ndarray,
+    y: np.ndarray,
+    group_values: list[str],
+    stratum_values: list[str] | None,
+    inner_group_values: list[str] | None,
+    requested_components: int,
+    preprocess: str,
+    response_standardize: bool,
+    spectral_count: int,
+    seed: int,
+    progress_callback: ProgressCallback | None = None,
+    progress_offset: int = 0,
+    progress_total: int = 0,
+) -> list[dict[str, Any]]:
+    """Evaluate directed source-group → target-group transfer, tuning only on source rows.
+
+    The final production calibration is fit separately on all rows by run_analysis.
+    This diagnostic asks a narrower question: how well does a model trained within
+    one site/species/domain predict each other group? Optional inner groups keep
+    replicate plants or plots together while selecting the component count.
+    """
+    unique_groups = sorted(set(group_values))
+    if len(unique_groups) < 2:
+        raise ValueError("Pairwise transfer needs at least two distinct groups in the selected grouping column.")
+    records: list[dict[str, Any]] = []
+    rng = random.Random(seed)
+    for source_number, source in enumerate(unique_groups, start=1):
+        source_indices = [index for index, value in enumerate(group_values) if value == source]
+        source_x, source_y = x[source_indices], y[source_indices]
+        local_inner_groups = [inner_group_values[index] for index in source_indices] if inner_group_values else None
+        if local_inner_groups:
+            unique_inner = set(local_inner_groups)
+            if len(unique_inner) < 2:
+                raise ValueError(f"Source group {source!r} needs at least two within-source groups for component selection, or choose sample-level component selection.")
+            inner_fold_count = min(5, len(unique_inner))
+            inner_folds = _folds_for_run(len(source_indices), local_inner_groups, "inner_group", inner_fold_count, rng)
+        else:
+            inner_fold_count = min(5, len(source_indices))
+            if inner_fold_count < 2:
+                raise ValueError(f"Source group {source!r} has too few samples for component selection.")
+            inner_folds = _folds_for_run(len(source_indices), [""] * len(source_indices), None, inner_fold_count, rng)
+        smallest_train = min(len(source_indices) - len(fold) for fold in inner_folds)
+        source_max_components = min(requested_components, x.shape[1], smallest_train - 2)
+        if source_max_components < 1:
+            raise ValueError(f"Source group {source!r} does not have enough independent samples to select PLS components. Reduce the within-source group count or use sample-level folds.")
+
+        inner_prediction_sums = np.zeros((source_max_components, len(source_indices), y.shape[1]), dtype=float)
+        inner_prediction_counts = np.zeros((source_max_components, len(source_indices)), dtype=float)
+        for held in inner_folds:
+            held_set = set(held)
+            train = [index for index in range(len(source_indices)) if index not in held_set]
+            x_train, x_test = source_x[train], source_x[held]
+            x_train, x_test = _scale_metadata_with_training(x_train, x_test, spectral_count)
+            if preprocess == "center":
+                center = x_train.mean(axis=0)
+                x_train, x_test = x_train - center, x_test - center
+            y_train_scaled, _, y_center, y_scale = _scale_response_with_training(source_y[train], source_y[held], response_standardize)
+            model = _fit_nipals(x_train, y_train_scaled, source_max_components)
+            for component_count in range(1, source_max_components + 1):
+                prediction = _predict(model, x_test, component_count) * y_scale + y_center
+                inner_prediction_sums[component_count - 1, held, :] += prediction
+                inner_prediction_counts[component_count - 1, held] += 1
+        inner_predictions = inner_prediction_sums / np.maximum(1, inner_prediction_counts[:, :, None])
+        response_scales = source_y.std(axis=0, ddof=1)
+        response_scales[~np.isfinite(response_scales) | (response_scales < 1e-12)] = 1.0
+        losses = [float(np.mean([
+            np.sqrt(np.mean((inner_predictions[component, :, response] - source_y[:, response]) ** 2)) / response_scales[response]
+            for response in range(y.shape[1])
+        ])) for component in range(source_max_components)]
+        selected_components = int(np.argmin(losses)) + 1
+        source_cv_predictions = inner_predictions[selected_components - 1]
+        source_cv_rmse = np.sqrt(np.mean((source_cv_predictions - source_y) ** 2, axis=0))
+
+        source_x_scaled, _ = _scale_metadata_with_training(source_x, source_x, spectral_count)
+        source_center = source_x_scaled.mean(axis=0) if preprocess == "center" else np.zeros(source_x_scaled.shape[1], dtype=float)
+        source_x_final = source_x_scaled - source_center
+        source_y_scaled, _, source_y_center, source_y_scale = _scale_response_with_training(source_y, source_y, response_standardize)
+        source_model = _fit_nipals(source_x_final, source_y_scaled, selected_components)
+        for target in unique_groups:
+            if target == source:
+                continue
+            target_indices = [index for index, value in enumerate(group_values) if value == target]
+            target_x, target_y = x[target_indices], y[target_indices]
+            target_x, _ = _scale_metadata_with_training(source_x, target_x, spectral_count)
+            if preprocess == "center":
+                target_x = target_x - source_center
+            prediction = _predict(source_model, target_x, selected_components) * source_y_scale + source_y_center
+            spectral_shift = _mean_abs_smd(source_x[:, :spectral_count], x[target_indices, :spectral_count])
+            for response_index in range(y.shape[1]):
+                response_name = str(response_index)
+                observed = target_y[:, response_index]
+                predicted = prediction[:, response_index]
+                overall = _metric(observed, predicted)
+                source_label_sd = float(np.std(source_y[:, response_index], ddof=1)) if len(source_y) > 1 else 0.0
+                target_label_sd = float(np.std(observed, ddof=1)) if len(observed) > 1 else 0.0
+                pooled_label_sd = math.sqrt((source_label_sd ** 2 + target_label_sd ** 2) / 2.0)
+                label_shift = abs(float(np.mean(observed) - np.mean(source_y[:, response_index]))) / pooled_label_sd if pooled_label_sd > 1e-12 else None
+                records.append({"trainGroup": source, "testGroup": target, "stratum": "All target samples", "responseIndex": response_index, "n": int(len(observed)), "sourceN": int(len(source_indices)), "components": selected_components, "spectralShift": spectral_shift, "labelShift": label_shift, "sourceCvRmse": float(source_cv_rmse[response_index]), "transferRmseGap": float(overall["rmse"] - source_cv_rmse[response_index]), **overall})
+                if stratum_values:
+                    target_strata = [stratum_values[index] for index in target_indices]
+                    source_strata = [stratum_values[index] for index in source_indices]
+                    for stratum in sorted(set(target_strata)):
+                        selected = [index for index, value in enumerate(target_strata) if value == stratum]
+                        if not selected:
+                            continue
+                        metric = _metric(observed[selected], predicted[selected])
+                        source_selected = [index for index, value in enumerate(source_strata) if value == stratum]
+                        source_stratum_y = source_y[source_selected, response_index] if source_selected else np.asarray([], dtype=float)
+                        target_stratum_y = observed[selected]
+                        target_stratum_sd = float(np.std(target_stratum_y, ddof=1)) if len(target_stratum_y) > 1 else 0.0
+                        source_stratum_sd = float(np.std(source_stratum_y, ddof=1)) if len(source_stratum_y) > 1 else 0.0
+                        pooled_sd = math.sqrt((source_stratum_sd ** 2 + target_stratum_sd ** 2) / 2.0)
+                        stratum_label_shift = abs(float(np.mean(target_stratum_y) - np.mean(source_stratum_y))) / pooled_sd if len(source_stratum_y) and pooled_sd > 1e-12 else None
+                        stratum_spectral_shift = _mean_abs_smd(source_x[source_selected, :spectral_count], x[[target_indices[index] for index in selected], :spectral_count]) if source_selected else None
+                        source_stratum_cv_rmse = (float(np.sqrt(np.mean((source_cv_predictions[source_selected, response_index] - source_stratum_y) ** 2)))
+                                                  if source_selected else None)
+                        records.append({"trainGroup": source, "testGroup": target, "stratum": stratum, "responseIndex": response_index, "n": int(len(selected)), "sourceN": int(len(source_indices)), "sourceStratumN": int(len(source_selected)), "components": selected_components, "spectralShift": stratum_spectral_shift, "labelShift": stratum_label_shift, "sourceCvRmse": source_stratum_cv_rmse, "transferRmseGap": (float(metric["rmse"] - source_stratum_cv_rmse) if source_stratum_cv_rmse is not None else None), **metric})
+        if progress_callback:
+            progress_callback(progress_offset + source_number, progress_total, "pairwise_transfer")
+    return records
+
+
 def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | None = None) -> dict[str, Any]:
     """Align complete cases, fit PLSR across CV folds, select components, and return plots' data."""
     spectra = payload["spectra"]
@@ -398,8 +530,11 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     metadata_predictors = payload.get("metadata_predictors", [])
     metadata_columns = [item["column"] for item in metadata_predictors]
     group_column = payload.get("group_column") or None
-    required_spectra = [id_column, *x_columns, *metadata_columns]
-    required_traits = [id_column, *y_columns, *([group_column] if group_column else [])]
+    group_source = "x" if group_column and group_column.startswith("x::") else "y"
+    group_field = group_column[3:] if group_source == "x" else group_column
+    group_label = f"Spectral table · {group_field}" if group_source == "x" else group_field
+    required_spectra = [id_column, *x_columns, *metadata_columns, *([group_field] if group_column and group_source == "x" else [])]
+    required_traits = [id_column, *y_columns, *([group_field] if group_column and group_source == "y" else [])]
 
     blank_spectra_ids = sum(_missing(row.get(id_column)) for row in spectra["data"])
     blank_trait_ids = sum(_missing(row.get(id_column)) for row in traits["data"])
@@ -443,14 +578,39 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     sample_count, predictor_count = x.shape
     spectral_count = len(x_columns)
     predictor_labels = [*x_columns, *metadata_labels]
-    group_values = [str(row[group_column]).strip() for row in y_rows] if group_column else [""] * sample_count
+    group_rows = x_rows if group_source == "x" else y_rows
+    group_values = [str(row[group_field]).strip() for row in group_rows] if group_column else [""] * sample_count
     unique_groups = set(group_values) if group_column else set()
-    if group_column and len(unique_groups) < 3:
-        raise ValueError("Nested grouped validation needs at least three distinct groups so an outer test group and inner training/validation groups can be formed.")
+    transfer_enabled = bool(payload.get("pairwise_transfer_enabled"))
+    transfer_strata_column = payload.get("transfer_strata_column") or None
+    transfer_inner_group_column = payload.get("transfer_inner_group_column") or None
+    strata_source = "x" if transfer_strata_column and transfer_strata_column.startswith("x::") else "y"
+    strata_field = transfer_strata_column[3:] if strata_source == "x" else transfer_strata_column
+    inner_source = "x" if transfer_inner_group_column and transfer_inner_group_column.startswith("x::") else "y"
+    inner_field = transfer_inner_group_column[3:] if inner_source == "x" else transfer_inner_group_column
+    transfer_strata_rows = x_rows if strata_source == "x" else y_rows
+    transfer_inner_rows = x_rows if inner_source == "x" else y_rows
+    transfer_strata_values = ([str(row.get(strata_field, "")).strip() or "(missing)" for row in transfer_strata_rows]
+                              if transfer_strata_column else None)
+    transfer_inner_groups = ([str(row.get(inner_field, "")).strip() for row in transfer_inner_rows]
+                             if transfer_inner_group_column else None)
+    if transfer_enabled and not group_column:
+        raise ValueError("Choose a grouping column such as site or species before running pairwise transfer.")
+    if transfer_enabled and transfer_inner_groups and any(_missing(value) for value in transfer_inner_groups):
+        raise ValueError(f"The selected within-source grouping field {inner_field!r} has missing values among matched rows. Fill those values or choose sample-level component selection.")
+    if group_column and len(unique_groups) < 2:
+        raise ValueError("The selected grouping column needs at least two distinct groups.")
+    cv_group_column = group_column
+    if transfer_enabled and len(unique_groups) == 2:
+        # Two groups are enough for A→B and B→A transfer, but not for nested
+        # grouped CV. Keep the ordinary nested estimate sample-wise in this case.
+        cv_group_column = None
+    elif group_column and len(unique_groups) < 3:
+        raise ValueError("Nested grouped validation needs at least three distinct groups. Pairwise transfer supports two groups.")
     validation = payload["validation"]
     response_standardize = bool(payload.get("response_standardize", True))
-    fold_count = sample_count if validation == "loo" and not group_column else (
-        len(unique_groups) if validation == "loo" else min(int(payload["folds"]), len(unique_groups) if group_column else sample_count)
+    fold_count = sample_count if validation == "loo" and not cv_group_column else (
+        len(unique_groups) if validation == "loo" else min(int(payload["folds"]), len(unique_groups) if cv_group_column else sample_count)
     )
     if fold_count < 2:
         raise ValueError("Cross-validation needs at least two folds or groups.")
@@ -465,10 +625,12 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     prediction_sums = np.zeros((max_components, sample_count, len(y_columns)), dtype=float)
     prediction_counts = np.zeros((max_components, sample_count), dtype=float)
     randomizer = random.Random(int(payload["seed"]))
-    total_folds = repeats * fold_count
+    validation_fold_total = repeats * fold_count
+    transfer_source_total = len(unique_groups) if transfer_enabled else 0
+    total_folds = validation_fold_total + transfer_source_total
 
     for _repeat in range(repeats):
-        folds = _folds_for_run(sample_count, group_values, group_column, fold_count, randomizer)
+        folds = _folds_for_run(sample_count, group_values, cv_group_column, fold_count, randomizer)
         for held_indices in folds:
             held_set = set(held_indices)
             train_indices = [index for index in range(sample_count) if index not in held_set]
@@ -509,20 +671,20 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     outer_components: list[int] = []
     outer_randomizer = random.Random(int(payload["seed"]) + 1)
     for _repeat in range(repeats):
-        outer_folds = _folds_for_run(sample_count, group_values, group_column, fold_count, outer_randomizer)
+        outer_folds = _folds_for_run(sample_count, group_values, cv_group_column, fold_count, outer_randomizer)
         for held_indices in outer_folds:
             held_set = set(held_indices)
             train_indices = [index for index in range(sample_count) if index not in held_set]
             x_outer, y_outer = x[train_indices], y[train_indices]
-            outer_groups = [group_values[index] for index in train_indices] if group_column else [""] * len(train_indices)
-            inner_group_count = len(set(outer_groups)) if group_column else len(train_indices)
+            outer_groups = [group_values[index] for index in train_indices] if cv_group_column else [""] * len(train_indices)
+            inner_group_count = len(set(outer_groups)) if cv_group_column else len(train_indices)
             inner_fold_count = min(5, inner_group_count)
             if inner_fold_count < 2:
                 raise ValueError("Nested validation needs at least three samples or groups. Use more independent groups, or select an independent test set in a future run.")
             inner_sum = np.zeros((max_components, len(train_indices), len(y_columns)), dtype=float)
             inner_counts = np.zeros((max_components, len(train_indices)), dtype=float)
             inner_randomizer = random.Random(int(payload["seed"]) + len(outer_components) + 17)
-            inner_folds = _folds_for_run(len(train_indices), outer_groups, group_column, inner_fold_count, inner_randomizer)
+            inner_folds = _folds_for_run(len(train_indices), outer_groups, cv_group_column, inner_fold_count, inner_randomizer)
             for inner_held in inner_folds:
                 inner_held_set = set(inner_held)
                 inner_train = [index for index in range(len(train_indices)) if index not in inner_held_set]
@@ -560,6 +722,12 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
                 progress_callback(len(outer_components), total_folds)
 
     best_predictions = outer_sum / np.maximum(1, outer_counts[:, None])
+    pairwise_transfers = _pairwise_group_transfer(
+        x, y, group_values, transfer_strata_values, transfer_inner_groups,
+        int(payload["components"]), payload["preprocess"], response_standardize,
+        spectral_count, int(payload["seed"]) + 7919, progress_callback,
+        validation_fold_total, total_folds
+    ) if transfer_enabled else []
     final_x, _ = _scale_metadata_with_training(x, x, spectral_count)
     if payload["preprocess"] == "center":
         final_x = _preprocess(final_x, "center")
@@ -598,7 +766,15 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
         "evaluationValidation": "nested-" + validation,
         "responseStandardize": response_standardize,
         "outerComponentCounts": outer_components,
-        "groupCol": group_column,
+        "groupCol": group_label if group_column else None,
+        "cvGroupCol": group_label if cv_group_column else None,
+        "pairwiseTransfers": pairwise_transfers,
+        "pairwiseTransferEnabled": transfer_enabled,
+        "transferStrataColumn": (f"Spectral table · {strata_field}" if strata_source == "x" else strata_field) if transfer_strata_column else None,
+        "transferStrataKey": transfer_strata_column,
+        "transferInnerGroupColumn": (f"Spectral table · {inner_field}" if inner_source == "x" else inner_field) if transfer_inner_group_column else None,
+        "transferInnerGroupKey": transfer_inner_group_column,
+        "groupColumnKey": group_column,
         "preprocess": payload["preprocess"],
         "joined": len(matched_ids),
         "unmatchedX": max(0, len(spectra_by_id) - len(matched_ids)),
@@ -719,6 +895,13 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     const group=$('#groupColumn'),groupPrior=group.value;group.innerHTML='<option value="">No grouping · random split</option>';
     const groupOpts=t?t.headers.filter(h=>h!==id&&t.data.some(row=>row[h]!==''&&(!numeric(row[h])||/(species|taxon|group|site|plot|block|treatment)/i.test(h)))):[];
     groupOpts.forEach(value=>group.add(new Option(value,value)));if(groupOpts.includes(groupPrior))group.value=groupPrior;
+    const spectraGroupOpts=s?s.headers.filter(h=>h!==id&&s.data.some(row=>row[h]!==''&&(!numeric(row[h])||/(species|taxon|group|site|plot|block|treatment)/i.test(h)))):[];
+    spectraGroupOpts.forEach(value=>group.add(new Option(`Spectral table · ${value}`,`x::${value}`)));if(spectraGroupOpts.includes(groupPrior.replace(/^x::/,''))&&groupPrior.startsWith('x::'))group.value=groupPrior;
+    const transferOptions=[...groupOpts.filter(value=>!selectedResponses(id).includes(value)),...spectraGroupOpts.map(value=>`x::${value}`)];
+    const transferStrata=$('#transferStrata'),oldStrata=transferStrata.value;transferStrata.innerHTML='<option value="">All target samples</option>';
+    transferOptions.filter(value=>value!==group.value).forEach(value=>transferStrata.add(new Option(value.startsWith('x::')?`Spectral table · ${value.slice(3)}`:value,value)));if(transferOptions.includes(oldStrata))transferStrata.value=oldStrata;
+    const transferInner=$('#transferInnerGroup'),oldInner=transferInner.value;transferInner.innerHTML='<option value="">Sample-level folds</option>';
+    transferOptions.filter(value=>value!==group.value).forEach(value=>transferInner.add(new Option(value.startsWith('x::')?`Spectral table · ${value.slice(3)}`:value,value)));if(transferOptions.includes(oldInner)&&oldInner!==group.value)transferInner.value=oldInner;
     const response=$('#responseColumns');
     if(response){
       $('#responseHelp').textContent='Choose one or more traits and enter each trait’s measurement unit. Units in column names such as leaf_N [mg/g] are detected automatically; check them against the source documentation. Missing values in unselected traits will not exclude a sample.';
@@ -745,7 +928,7 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
   // Count rows containing NA-like markers for upload feedback; actual exclusion depends on selected model fields.
   function countRowsWithNAMarkers(table){return table.data.filter(row=>Object.values(row).some(isMissingMarker)).length;}
   function indexById(table,id){const map=new Map(),duplicates=new Set();let blank=0;for(const row of table.data){const key=idValue(row[id]);if(!key){blank++;continue;}if(map.has(key)){duplicates.add(key);continue;}map.set(key,row);}return {map,blank,duplicates:[...duplicates]};}
-  function completeSamples(ids,xCols,yCols,groupCol,sMap,tMap,metadataCols=[]){const missingX=ids.filter(key=>[...xCols,...metadataCols].some(col=>isMissingValue(sMap.get(key)?.[col]))),missingY=ids.filter(key=>yCols.some(col=>isMissingValue(tMap.get(key)?.[col]))||(groupCol&&isMissingValue(tMap.get(key)?.[groupCol]))),removed=new Set([...missingX,...missingY]),usable=ids.filter(key=>!removed.has(key));const invalidX=xCols.filter(col=>usable.some(key=>!numeric(sMap.get(key)?.[col]))),invalidY=yCols.filter(col=>usable.some(key=>!numeric(tMap.get(key)?.[col])));return {ids:usable,removed:removed.size,missingX:missingX.length,missingY:missingY.length,invalidX,invalidY};}
+  function completeSamples(ids,xCols,yCols,groupCol,sMap,tMap,metadataCols=[]){const groupSource=groupCol?.startsWith('x::')?'x':'y',groupName=groupSource==='x'?groupCol.slice(3):groupCol,missingX=ids.filter(key=>[...xCols,...metadataCols,...(groupSource==='x'&&groupName?[groupName]:[])].some(col=>isMissingValue(sMap.get(key)?.[col]))),missingY=ids.filter(key=>yCols.some(col=>isMissingValue(tMap.get(key)?.[col]))||(groupSource==='y'&&groupName&&isMissingValue(tMap.get(key)?.[groupName]))),removed=new Set([...missingX,...missingY]),usable=ids.filter(key=>!removed.has(key));const invalidX=xCols.filter(col=>usable.some(key=>!numeric(sMap.get(key)?.[col]))),invalidY=yCols.filter(col=>usable.some(key=>!numeric(tMap.get(key)?.[col])));return {ids:usable,removed:removed.size,missingX:missingX.length,missingY:missingY.length,invalidX,invalidY};}
   function selectedResponses(id){const select=$('#responseColumns');return select?[...select.querySelectorAll('input[type="checkbox"]:checked')].map(input=>input.value).filter(h=>h!==id):[];}
   function selectedResponseUnits(){const fields=[...($('#responseColumns')?.querySelectorAll('.response-unit')||[])];fields.forEach(field=>{state.responseUnits[field.dataset.response]=field.value.trim();});return Object.fromEntries(fields.filter(field=>field.closest('.response-option')?.querySelector('input[type="checkbox"]')?.checked).map(field=>[field.dataset.response,field.value.trim()]));}
   function headerUnit(header){const match=String(header).match(/[\[(]\s*([^\)\]]+?)\s*[\])]/);return match?.[1]?.trim()||'';}
@@ -759,7 +942,8 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     let axis;try{axis=bandAxis(s,id,$('#axisUnits').value);}catch(error){return {ready:false,message:`Files loaded · ${error.message}`};}
     const yCols=selectedResponses(id);if(!yCols.length)return {ready:false,message:'Choose at least one numeric response variable to model.'};
     const groupCol=$('#groupColumn').value,metadata=selectedMetadataPredictors(),metadataCols=metadata.map(item=>item.column);
-    const usableS={...s,data:s.data.filter(row=>[id,...axis.columns,...metadataCols].every(col=>!isMissingValue(row[col])))},usableT={...t,data:t.data.filter(row=>[id,...yCols,...(groupCol?[groupCol]:[])].every(col=>!isMissingValue(row[col])))};
+    const groupSource=groupCol?.startsWith('x::')?'x':'y',groupName=groupSource==='x'?groupCol.slice(3):groupCol;
+    const usableS={...s,data:s.data.filter(row=>[id,...axis.columns,...metadataCols,...(groupSource==='x'&&groupName?[groupName]:[])].every(col=>!isMissingValue(row[col])))},usableT={...t,data:t.data.filter(row=>[id,...yCols,...(groupSource==='y'&&groupName?[groupName]:[])].every(col=>!isMissingValue(row[col])))};
     const sx=indexById(usableS,id),ty=indexById(usableT,id),sMap=sx.map,tMap=ty.map;
     if(sx.duplicates.length||ty.duplicates.length){const duplicates=[...sx.duplicates,...ty.duplicates];return {ready:false,message:`Repeated nonblank IDs in “${id}” after selected-field missing-value exclusions (${duplicates.slice(0,3).join(', ')}${duplicates.length>3?'…':''}). Resolve these repeated IDs before modeling.`};}
     const ids=[...sMap.keys()].filter(key=>tMap.has(key));
@@ -771,6 +955,17 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     const highCardinality=metadata.filter(item=>item.kind==='categorical'&&new Set(complete.ids.map(key=>String(sMap.get(key)?.[item.column]??'').trim())).size>250);
     if(highCardinality.length)return {ready:false,message:`Categorical predictor${highCardinality.length===1?'':'s'} ${highCardinality.map(item=>`“${item.column}”`).join(', ')} exceed the 250-level encoding limit. Recode or omit ${highCardinality.length===1?'that field':'those fields'} before fitting.`};
     if(complete.ids.length<5)return {ready:false,message:`Only ${complete.ids.length} complete matched samples remain after excluding ${complete.removed} rows with NA/blank required values. At least 5 are needed.`};
+    if($('#transferMode').value==='pairwise'){
+      if(!groupCol)return {ready:false,message:'Pairwise transfer selected · choose a grouping column such as site, species, or treatment.'};
+      if(metadataCols.includes(groupName))return {ready:false,message:`Remove “${groupName}” from additional predictors before using it as the transfer grouping field.`};
+      const groups=new Set(complete.ids.map(key=>String((groupSource==='x'?sMap:tMap).get(key)?.[groupName]??'').trim()));
+      if(groups.size<2)return {ready:false,message:'Pairwise transfer needs at least two complete groups in the selected grouping column.'};
+      const inner=$('#transferInnerGroup').value,innerSource=inner.startsWith('x::')?'x':'y',innerName=innerSource==='x'?inner.slice(3):inner,innerMap=innerSource==='x'?sMap:tMap;
+      if(inner&&complete.ids.some(key=>isMissingValue(innerMap.get(key)?.[innerName])))return {ready:false,message:`The selected source-tuning field “${innerName}” has missing values among matched rows. Fill those values or use sample-level folds.`};
+      const groupCounts=new Map();complete.ids.forEach(key=>{const value=String((groupSource==='x'?sMap:tMap).get(key)?.[groupName]??'').trim();groupCounts.set(value,(groupCounts.get(value)||0)+1);});
+      if(!inner&&[...groupCounts.values()].some(count=>count<4))return {ready:false,message:'Each transfer source group needs at least four matched samples for sample-level component tuning. Choose a within-source grouping field only when its groups also leave enough training samples.'};
+      if(inner){for(const value of groups){const members=complete.ids.filter(key=>String((groupSource==='x'?sMap:tMap).get(key)?.[groupName]??'').trim()===value),innerCounts=new Map();members.forEach(key=>{const item=String(innerMap.get(key)?.[innerName]??'').trim();innerCounts.set(item,(innerCounts.get(item)||0)+1);});if(innerCounts.size<2||members.length-Math.max(...innerCounts.values())<3)return {ready:false,message:`Source group “${value}” does not have enough independent within-source groups to tune components. Use sample-level folds or collect more replicates.`};}}
+    }
     const blankNote=sx.blank||ty.blank?` · excluded ${sx.blank} spectra and ${ty.blank} response rows with blank IDs`:'';
     const missingX=s.data.length-usableS.data.length,missingY=t.data.length-usableT.data.length,missingNote=missingX||missingY?` · excluded source rows missing selected fields (${missingX} spectra, ${missingY} responses)`:'';
     const metadataNote=metadata.length?` · ${metadata.length} additional predictor${metadata.length===1?'':'s'}`:'';
@@ -941,8 +1136,8 @@ sys.path.insert(0, "/")
 from analysis import run_analysis
 from js import postMessage
 
-def report_progress(completed, total):
-    postMessage(json.dumps({"type": "progress", "completed": completed, "total": total}))
+def report_progress(completed, total, stage="nested_validation"):
+    postMessage(json.dumps({"type": "progress", "completed": completed, "total": total, "stage": stage}))
 
 result = run_analysis(json.loads(payload_json), report_progress)
 json.dumps(result, allow_nan=False)
@@ -977,6 +1172,7 @@ json.dumps(result, allow_nan=False)
     if(!yCols.length)throw new Error('Select at least one response variable before adding this pair.');
     return {spectra:state.spectra,traits:state.traits,files:{...state.files},sourceFiles:{...state.inputFiles},uploadState:{...state.uploadState},
       id,xAxis,yCols,responseUnits:selectedResponseUnits(),groupCol:$('#groupColumn').value||null,metadataPredictors:selectedMetadataPredictors(),
+      pairwiseTransferEnabled:$('#transferMode').value==='pairwise',transferStrataColumn:$('#transferStrata').value||null,transferInnerGroupColumn:$('#transferInnerGroup').value||null,
       preprocess:$('#preprocess').value,responseStandardize:$('#responseScaling').value==='standardize',validation:$('#validation').value,folds:Number($('#folds').value),
       repeats:Number($('#repeats').value),components:Number($('#components').value),seed:2026,
       vipEnabled:$('#vipEnabled').checked,heatmapEnabled:$('#heatmapEnabled').checked,correlationEnabled:$('#correlationEnabled').checked,
@@ -989,7 +1185,8 @@ json.dumps(result, allow_nan=False)
     const payload={spectra,traits,id,x_columns:xAxis.columns,y_columns:yCols,
       metadata_predictors:metadataPredictors,group_column:groupCol,preprocess:config.preprocess,response_standardize:config.responseStandardize,validation:config.validation,
       folds:config.folds,repeats:config.repeats,components:config.components,seed:config.seed,
-      vip_enabled:config.vipEnabled,heatmap_enabled:config.heatmapEnabled,correlation_enabled:config.correlationEnabled};
+      vip_enabled:config.vipEnabled,heatmap_enabled:config.heatmapEnabled,correlation_enabled:config.correlationEnabled,
+      pairwise_transfer_enabled:config.pairwiseTransferEnabled,transfer_strata_column:config.transferStrataColumn,transfer_inner_group_column:config.transferInnerGroupColumn};
     return new Promise((resolve,reject)=>{
       const worker=getAnalysisWorker();
       const onWorkerError=event=>{worker.removeEventListener('message',onMessage);worker.removeEventListener('error',onWorkerError);analysisWorker=null;const detail=event.message||event.error?.message||[event.filename,event.lineno].filter(Boolean).join(':')||'The browser blocked the worker script or its Pyodide runtime request.';reject(new Error(`Python worker could not start: ${detail}`));};
@@ -998,7 +1195,7 @@ json.dumps(result, allow_nan=False)
         if(message.type==='progress'){
           const localProgress=message.completed/Math.max(1,message.total),batch=state.batchProgress;
           const percent=batch?Math.round((batch.index+localProgress)/batch.total*100):Math.round(localProgress*100);
-          $('#analysisProgressText').textContent=`${batch?`Batch ${batch.index+1} of ${batch.total} · `:''}Nested outer fold ${message.completed} of ${message.total}`;
+          $('#analysisProgressText').textContent=`${batch?`Batch ${batch.index+1} of ${batch.total} · `:''}${message.stage==='pairwise_transfer'?'Pairwise directed transfer · evaluating source groups':`Nested outer fold ${message.completed} of ${message.total}`}`;
           $('#analysisProgressBar').style.width=`${percent}%`;
           return;
         }
@@ -1013,13 +1210,34 @@ json.dumps(result, allow_nan=False)
     });
   }
   // Results view: metrics, plots, caveats, and a downloadable provenance manifest.
+  function drawPairwiseTransfer(r){
+    const card=$('#pairwiseTransferCard'),responseSelect=$('#transferResponse'),stratumSelect=$('#transferStratum');
+    card.hidden=!r.pairwiseTransferEnabled||!r.pairwiseTransfers?.length;
+    if(card.hidden)return;
+    const previousResponse=responseSelect.value,previousStratum=stratumSelect.value;
+    responseSelect.innerHTML=r.yCols.map((name,index)=>`<option value="${index}">${esc(name)}</option>`).join('');
+    if(r.yCols[Number(previousResponse)])responseSelect.value=previousResponse;
+    const strata=[...new Set(r.pairwiseTransfers.map(record=>record.stratum))].sort((a,b)=>a==='All target samples'?-1:b==='All target samples'?1:a.localeCompare(b));
+    stratumSelect.innerHTML=strata.map(value=>`<option value="${esc(value)}">${esc(value)}</option>`).join('');
+    if(strata.includes(previousStratum))stratumSelect.value=previousStratum;
+    const responseIndex=Number(responseSelect.value)||0,stratum=stratumSelect.value;
+    const records=r.pairwiseTransfers.filter(record=>record.responseIndex===responseIndex&&record.stratum===stratum);
+    const groups=[...new Set(r.pairwiseTransfers.flatMap(record=>[record.trainGroup,record.testGroup]))].sort((a,b)=>String(a).localeCompare(String(b)));
+    const lookup=new Map(records.map(record=>[`${record.trainGroup}\u0000${record.testGroup}`,record]));
+    const table=`<div class="transfer-matrix-scroll"><table class="transfer-matrix-table"><thead><tr><th scope="col">Train ↓ / test →</th>${groups.map(group=>`<th scope="col">${esc(group)}</th>`).join('')}</tr></thead><tbody>${groups.map(source=>`<tr><th scope="row">${esc(source)}</th>${groups.map(target=>{if(source===target)return '<td class="transfer-diagonal">—</td>';const item=lookup.get(`${source}\u0000${target}`);if(!item)return '<td class="transfer-missing">Not available</td>';return `<td title="Source n=${item.sourceN}; selected components=${item.components}; bias=${fmt(item.bias,3)}"><b>R² ${fmt(item.r2,2)}</b><span>RMSE ${fmt(item.rmse,3)} · n ${item.n}</span><small>Spectral shift ${fmt(item.spectralShift,2)} · trait shift ${fmt(item.labelShift,2)} · ΔRMSE ${fmt(item.transferRmseGap,3)}</small></td>`;}).join('')}</tr>`).join('')}</tbody></table></div>`;
+    $('#pairwiseTransferMatrix').innerHTML=table;
+    $('#pairwiseTransferSummary').textContent=`${r.groupCol} transfer · ${groups.length} groups · ${groups.length*(groups.length-1)} directed source → target comparisons · ${r.transferInnerGroupColumn?`component selection grouped by ${r.transferInnerGroupColumn}`:'component selection uses sample-level folds within each source group'}. The final PLSR model is fitted on all ${r.joined} matched samples.`;
+    $('#transferShiftNote').textContent=`Response: ${r.yCols[responseIndex]}${r.transferStrataColumn?` · breakdown: ${r.transferStrataColumn} = ${stratum}`:''}`;
+    responseSelect.onchange=()=>drawPairwiseTransfer(r);stratumSelect.onchange=()=>drawPairwiseTransfer(r);
+  }
   function render(r){
     if(!customJobRunning){customDownloadUrl='';$('#customPipelineResults').hidden=true;$('#customPipelineLogDetails').hidden=true;$('#customPipelineProgress').hidden=true;$('#customPipelineState').textContent=customScriptSource?'SCRIPT READY':'READY WHEN SCRIPT SELECTED';$('#customPipelineSummary').textContent='PLSR complete. Select a script that reads the named Canopy inputs and writes results to its output directory.';}
     $('#results').hidden=false;
     const mappingModelButton=$('#downloadMappingModel'),mappingPackageButton=$('#downloadMappingPackage');if(mappingModelButton){mappingModelButton.disabled=Boolean(r.metadataPredictors?.length);mappingModelButton.title=r.metadataPredictors?.length?'Mapping models cannot contain additional field-level predictors.':'Save coefficients, preprocessing, response labels, and spectral-axis metadata for full-resolution local raster mapping.';}if(mappingPackageButton){mappingPackageButton.disabled=Boolean(r.metadataPredictors?.length);mappingPackageButton.title=r.metadataPredictors?.length?'Local raster mapping requires a spectral-only calibration.':'Export model, band catalog, matched calibration matrix, and run record for the local raster mapper.';}
-    $('#resultSummary').textContent=`${r.joined} matched samples · ${r.xCols.length} bands · ${r.xAxis.domains.join(' / ')} · nested ${r.validation==='loo'?(r.groupCol?'leave-one-group-out':'leave-one-out'):(r.groupCol?'repeated '+r.folds+'-fold grouped CV':'repeated '+r.folds+'-fold CV')} · ${r.bestComp} final components${r.metadataPredictors?.length?` · ${r.metadataPredictors.length} additional predictors`:''}`;
-    const trait=$('#traitSelect');trait.innerHTML=r.yCols.map((name,i)=>`<option value="${i}">${esc(name)}${r.responseUnits?.[name]?` (${esc(r.responseUnits[name])})`:''}</option>`).join('');trait.onchange=()=>renderTrait(r,Number(trait.value));
+    $('#resultSummary').textContent=`${r.joined} matched samples · ${r.xCols.length} bands · ${r.xAxis.domains.join(' / ')} · nested ${r.validation==='loo'?(r.cvGroupCol?'leave-one-group-out':'leave-one-out'):(r.cvGroupCol?'repeated '+r.folds+'-fold grouped CV':'repeated '+r.folds+'-fold CV')}${r.pairwiseTransferEnabled?' · pairwise transfer assessment':''} · ${r.bestComp} final components${r.metadataPredictors?.length?` · ${r.metadataPredictors.length} additional predictors`:''}`;
+    const trait=$('#traitSelect');trait.innerHTML=r.yCols.map((name,i)=>`<option value="${i}">${esc(name)}${r.responseUnits?.[name]?` (${esc(r.responseUnits[name])})`:''}</option>`).join('');trait.onchange=()=>{renderTrait(r,Number(trait.value));drawPairwiseTransfer(r);};
     drawLoadings(r);renderTrait(r,0);
+    drawPairwiseTransfer(r);
     $('.correlation-card').hidden=!r.correlationEnabled;$('.heatmap-card').hidden=!r.heatmapEnabled;$('.vip-card').hidden=!r.vipEnabled;
     if(r.correlationEnabled)drawCorrelationMatrix(r);
     const warnings=[];
@@ -1029,7 +1247,7 @@ json.dumps(result, allow_nan=False)
     warnings.push('Reported metrics use nested validation: each outer fold was held out while inner folds selected its component count. This evaluates the chosen workflow within the supplied sampling design; independent transfer validation is still needed for new sites, seasons, species, or sensors.');
     setNotice(warnings.join(' '));$('#validationNotice').className='notice';updateStatus();if(!state.batchProgress)$('#results').scrollIntoView({behavior:'smooth',block:'start'});
     const custom=$('#customAnalysis');custom.hidden=false;custom.classList.remove('custom-reveal');requestAnimationFrame(()=>custom.classList.add('custom-reveal'));
-    state.manifest={app:'Canopy Spectral Ecology Workbench',version:'0.1.0',created_at:new Date().toISOString(),software:{analysis:'Embedded Python NIPALS PLSR via Pyodide',pyodide:'0.29.5',browser:navigator.userAgent,source_file:'assets/js/app.js'},input_files:state.files,alignment:{id_column:r.id,matched_samples:r.joined,unmatched_spectra:r.unmatchedX,unmatched_responses:r.unmatchedY,blank_id_spectra:r.blankIdX,blank_id_responses:r.blankIdY,missing_value_samples_removed:r.missingSamples,missing_value_spectra_rows_excluded:r.missingX,missing_value_response_rows_excluded:r.missingY,na_marker_rows_detected_spectra:naSpectra,na_marker_rows_detected_responses:naTraits},settings:{method:'PLSR NIPALS, multiresponse',selected_responses:r.selectedResponses,response_units:r.responseUnits||{},signal_measure:state.activeRunConfig?.signalMeasure||$('#signalMeasure').value,signal_unit:state.activeRunConfig?.signalUnit??($('#signalUnit').value||null),validation:r.validation,performance_validation:r.evaluationValidation,outer_fold_selected_components:r.outerComponentCounts,group_column:r.groupCol||null,folds:r.folds,repeats:r.repeats,seed:r.seed,maximum_components:state.activeRunConfig?.components??Number($('#components').value),selected_components:r.bestComp,preprocessing:r.preprocess,additional_predictors:r.metadataPredictors.map(item=>({column:item.column,encoding:item.kind})),follow_on_analyses:{wold_style_vip:r.vipEnabled,prediction_heatmap:r.heatmapEnabled,spectral_trait_correlation_matrix:r.correlationEnabled,correlation_test:'two-sided Pearson, nominal p-values unadjusted for multiple comparisons'},selection_metric:'mean response-standardized RMSE across responses',response_scaling:state.activeRunConfig?.responseStandardize?'training-fold z-score for fitting; outputs inverse-transformed to original units':'raw response values',reported_r2:'predictive R2 = 1 - SSE/SST on nested held-out predictions; Pearson correlation is reported separately'},spectral_axis:{unit:r.xAxis.unit,label:r.xAxis.axisLabel,range:[Math.min(...r.xAxis.values),Math.max(...r.xAxis.values)],domains:r.xAxis.domains},dimensions:{samples:r.joined,spectral_bands:r.xCols.length,responses:r.yCols,additional_predictor_columns:r.metadataLabels.length,additional_predictor_features:r.metadataLabels,model_predictors:r.predictorLabels.length},metrics:Object.fromEntries(r.yCols.map((k,i)=>[k,{...r.metrics[i],unit:r.responseUnits?.[k]||null}])),notes:['Performance metrics use nested validation: outer held-out folds are scored after component count is selected using inner folds. Component diagnostic scores use repeated CV on the complete dataset and are not independent performance estimates.',r.groupCol?`Rows were grouped by ${r.groupCol}; generalization beyond those groups was not assessed.`:'Folds were randomly assigned without grouping by plot, site, campaign, or acquisition.','Pearson heatmap p-values are nominal and unadjusted for multiple comparisons; interpret as exploratory.',r.metadataPredictors.length?'Selected non-spectral fields were encoded as numeric columns or one-hot categorical levels; auxiliary predictors were standardized using each training fold.':'No additional non-spectral predictors were selected.','Rows with missing values in unused columns are retained; only fields selected for the run determine complete-case exclusions.','Response units are supplied by the user or inferred from the response header and are not independently validated.','Browser app; files were processed locally.']};state.manifest.spatial_mapping={enabled:false,status:'not run'};
+    state.manifest={app:'Canopy Spectral Ecology Workbench',version:'0.1.0',created_at:new Date().toISOString(),software:{analysis:'Embedded Python NIPALS PLSR via Pyodide',pyodide:'0.29.5',browser:navigator.userAgent,source_file:'assets/js/app.js'},input_files:state.files,alignment:{id_column:r.id,matched_samples:r.joined,unmatched_spectra:r.unmatchedX,unmatched_responses:r.unmatchedY,blank_id_spectra:r.blankIdX,blank_id_responses:r.blankIdY,missing_value_samples_removed:r.missingSamples,missing_value_spectra_rows_excluded:r.missingX,missing_value_response_rows_excluded:r.missingY,na_marker_rows_detected_spectra:naSpectra,na_marker_rows_detected_responses:naTraits},settings:{method:'PLSR NIPALS, multiresponse',selected_responses:r.selectedResponses,response_units:r.responseUnits||{},signal_measure:state.activeRunConfig?.signalMeasure||$('#signalMeasure').value,signal_unit:state.activeRunConfig?.signalUnit??($('#signalUnit').value||null),validation:r.validation,performance_validation:r.evaluationValidation,outer_fold_selected_components:r.outerComponentCounts,group_column:r.groupCol||null,group_column_key:r.groupColumnKey||null,cross_validation_group_column:r.cvGroupCol||null,experimental_setup:{pairwise_group_transfer:r.pairwiseTransferEnabled,transfer_group_column:r.pairwiseTransferEnabled?r.groupCol:null,transfer_group_column_key:r.pairwiseTransferEnabled?r.groupColumnKey:null,breakdown_column:r.transferStrataColumn||null,breakdown_column_key:r.transferStrataKey||null,within_source_component_group_column:r.transferInnerGroupColumn||null,within_source_component_group_column_key:r.transferInnerGroupKey||null,final_model_fit:'all complete matched samples'},folds:r.folds,repeats:r.repeats,seed:r.seed,maximum_components:state.activeRunConfig?.components??Number($('#components').value),selected_components:r.bestComp,preprocessing:r.preprocess,additional_predictors:r.metadataPredictors.map(item=>({column:item.column,encoding:item.kind})),follow_on_analyses:{wold_style_vip:r.vipEnabled,prediction_heatmap:r.heatmapEnabled,spectral_trait_correlation_matrix:r.correlationEnabled,correlation_test:'two-sided Pearson, nominal p-values unadjusted for multiple comparisons'},selection_metric:'mean response-standardized RMSE across responses',response_scaling:state.activeRunConfig?.responseStandardize?'training-fold z-score for fitting; outputs inverse-transformed to original units':'raw response values',reported_r2:'predictive R2 = 1 - SSE/SST on nested held-out predictions; Pearson correlation is reported separately'},spectral_axis:{unit:r.xAxis.unit,label:r.xAxis.axisLabel,range:[Math.min(...r.xAxis.values),Math.max(...r.xAxis.values)],domains:r.xAxis.domains},dimensions:{samples:r.joined,spectral_bands:r.xCols.length,responses:r.yCols,additional_predictor_columns:r.metadataLabels.length,additional_predictor_features:r.metadataLabels,model_predictors:r.predictorLabels.length},metrics:Object.fromEntries(r.yCols.map((k,i)=>[k,{...r.metrics[i],unit:r.responseUnits?.[k]||null}])),notes:['Performance metrics use nested validation: outer held-out folds are scored after component count is selected using inner folds. Component diagnostic scores use repeated CV on the complete dataset and are not independent performance estimates.',r.cvGroupCol?`Nested validation kept ${r.cvGroupCol} groups intact.`:r.pairwiseTransferEnabled?`Nested performance validation used sample-level folds; directed pairwise transfer separately held out each ${r.groupCol} source/target pair.`:'Folds were randomly assigned without grouping by plot, site, campaign, or acquisition.','Pearson heatmap p-values are nominal and unadjusted for multiple comparisons; interpret as exploratory.',...(r.pairwiseTransferEnabled?['Pairwise transfer fits each source group only, selects components within that source, evaluates each other target group, and then fits the final production model on all complete matched samples. Spectral and trait shifts are standardized descriptive diagnostics; transfer RMSE gap is not a causal estimate of concept shift.']:[]),r.metadataPredictors.length?'Selected non-spectral fields were encoded as numeric columns or one-hot categorical levels; auxiliary predictors were standardized using each training fold.':'No additional non-spectral predictors were selected.','Rows with missing values in unused columns are retained; only fields selected for the run determine complete-case exclusions.','Response units are supplied by the user or inferred from the response header and are not independently validated.','Browser app; files were processed locally.']};state.manifest.spatial_mapping={enabled:false,status:'not run'};
     updateCustomPipelineControls();
   }
 
@@ -1164,7 +1382,7 @@ json.dumps(result, allow_nan=False)
     html+=`</tbody></table></div><div class="heatmap-legend"><span>Below mean</span><i></i><span>Above mean</span><small>${esc(r.yCols[j])} (${esc(unit)}) · standardized color scale</small></div>`;$('#predictionHeatmap').innerHTML=html;
   }
   $('#runRecordNav').addEventListener('click',event=>{if(!state.result||!state.manifest){event.preventDefault();return;}$('#reproducibility').scrollIntoView({behavior:'smooth',block:'center'});});
-  $('#correlationFilter').addEventListener('change',()=>{if(state.result?.correlationEnabled)drawCorrelationMatrix(state.result);});$('#idColumn').addEventListener('change',()=>{updateIdOptions();updateStatus();});$('#axisUnits').addEventListener('change',()=>{updateIdOptions();updateStatus();});$('#groupColumn').addEventListener('change',updateStatus);$('#selectAllResponses').addEventListener('click',()=>{$('#responseColumns').querySelectorAll('input[type="checkbox"]').forEach(input=>input.checked=true);updateStatus();});$('#clearResponses').addEventListener('click',()=>{$('#responseColumns').querySelectorAll('input[type="checkbox"]').forEach(input=>input.checked=false);updateStatus();});$('#selectAllMetadata').addEventListener('click',()=>{$('#metadataColumns').querySelectorAll('input.metadata-check').forEach(input=>input.checked=true);updateStatus();});$('#clearMetadata').addEventListener('click',()=>{$('#metadataColumns').querySelectorAll('input.metadata-check').forEach(input=>input.checked=false);updateStatus();});
+  $('#correlationFilter').addEventListener('change',()=>{if(state.result?.correlationEnabled)drawCorrelationMatrix(state.result);});$('#idColumn').addEventListener('change',()=>{updateIdOptions();updateStatus();});$('#axisUnits').addEventListener('change',()=>{updateIdOptions();updateStatus();});$('#groupColumn').addEventListener('change',()=>{updateIdOptions();updateStatus();});$('#transferMode').addEventListener('change',updateStatus);$('#transferStrata').addEventListener('change',updateStatus);$('#transferInnerGroup').addEventListener('change',updateStatus);$('#selectAllResponses').addEventListener('click',()=>{$('#responseColumns').querySelectorAll('input[type="checkbox"]').forEach(input=>input.checked=true);updateStatus();});$('#clearResponses').addEventListener('click',()=>{$('#responseColumns').querySelectorAll('input[type="checkbox"]').forEach(input=>input.checked=false);updateStatus();});$('#selectAllMetadata').addEventListener('click',()=>{$('#metadataColumns').querySelectorAll('input.metadata-check').forEach(input=>input.checked=true);updateStatus();});$('#clearMetadata').addEventListener('click',()=>{$('#metadataColumns').querySelectorAll('input.metadata-check').forEach(input=>input.checked=false);updateStatus();});
   function batchSlug(value){return String(value).replace(/\.[^.]+$/,'').toLowerCase().replace(/[^a-z0-9_-]+/g,'_').replace(/^_+|_+$/g,'').slice(0,64)||'dataset';}
   function renderBatchQueue(){
     const list=$('#batchQueueList');list.replaceChildren();
@@ -1218,6 +1436,7 @@ json.dumps(result, allow_nan=False)
     const files=[],add=(name,content)=>files.push({name,content});
     const manifest=JSON.stringify(state.manifest,null,2),predictions=csvText(predictionRows(r));
     add('run_manifest.json',manifest);add('nested_validation_predictions_by_sample.csv',predictions);
+    if(r.pairwiseTransferEnabled)add('pairwise_group_transfer.csv',csvText([['train_group','test_group','response','response_unit','breakdown_field','breakdown_value','test_n','source_n','source_stratum_n','components','r2_predictive','pearson_r','rmse','bias','spectral_shift_mean_abs_smd','trait_label_shift_smd','source_cv_rmse','transfer_rmse_gap'],...r.pairwiseTransfers.map(item=>[item.trainGroup,item.testGroup,r.yCols[item.responseIndex],r.responseUnits?.[r.yCols[item.responseIndex]]||'',r.transferStrataColumn||'',item.stratum,item.n,item.sourceN,item.sourceStratumN??item.sourceN,item.components,item.r2,item.correlation,item.rmse,item.bias,item.spectralShift,item.labelShift,item.sourceCvRmse,item.transferRmseGap])]));
     add('matched_model_matrix.csv',csvText([['sample_id',...r.predictorLabels.map(label=>`X_${label}`),...r.yCols.map(label=>`Y_${label}${r.responseUnits?.[label]?` (${r.responseUnits[label]})`:''}`)],...r.ids.map((id,i)=>[id,...r.X[i],...r.Y[i]])]));
     if(!r.metadataPredictors?.length){
       add('spatial_model.json',JSON.stringify(spatialModelObject(r),null,2));
@@ -1308,7 +1527,7 @@ fig.savefig('pls_loadings.png', dpi=300, bbox_inches='tight')
     button.disabled=!customLocalReady||!hasRun||!customScriptSource||customJobRunning;
     if(inputList&&hasRun){
       const names=['run_manifest.json','matched_raw_spectra.csv','matched_responses.csv','matched_model_matrix.csv','nested_validation_predictions.csv','response_metrics.csv','component_validation_scores.csv','component_selection_cv_predictions_all_components.csv','pls_component_1_loadings.csv'];
-      if(state.result.vipEnabled)names.push('vip_scores.csv');if(state.result.correlationEnabled)names.push('band_trait_correlations.csv');
+      if(state.result.vipEnabled)names.push('vip_scores.csv');if(state.result.correlationEnabled)names.push('band_trait_correlations.csv');if(state.result.pairwiseTransferEnabled)names.push('pairwise_group_transfer.csv');
       inputList.replaceChildren(...names.map(name=>{const item=document.createElement('li');item.textContent=name;return item;}));
     }
     if(engine&&!customLocalReady)engine.textContent='Run Canopy.command (macOS) or Canopy.bat (Windows) to use local Python pipelines. This feature does not run on the browser-only site.';

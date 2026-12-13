@@ -896,3 +896,47 @@ html[data-theme="dark"] .scene-metadata dd,html[data-theme="dark"] .scene-info-c
 html[data-theme="dark"] .scene-info-card pre{background:#18221c;color:#d0ddd1}
 html[data-theme="dark"] .scene-profile-legend span{background:#243229;color:#d0ddd1}
 html[data-theme="dark"] .scene-limit-note{background:#352d22;border-color:#c79469;color:#ecd9bd}
+
+/* Optional transfer experiment controls and directed source-to-target result matrix. */
+.experimental-setup{grid-column:1/-1;min-width:0;padding:11px 13px;border:1px solid #dfe6dc;border-radius:5px;background:#f7f9f5}
+.experimental-setup>summary{cursor:pointer;color:#426d4d;font:600 13px var(--display)}
+.experimental-setup-body{padding-top:10px}
+.experimental-setup-body>p,.transfer-summary{max-width:1000px;margin:0 0 12px;color:#68776d;font-size:13px;line-height:1.6}
+.experimental-setup-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.experimental-setup-fields label,.transfer-result-controls label{display:flex;flex-direction:column;gap:6px;color:#68776d;font-size:12px}
+.experimental-setup-fields select,.transfer-result-controls select{min-width:0;width:100%;padding:9px 10px;border:1px solid #dce4db;border-radius:4px;background:#fff;color:#334238;font:inherit}
+.experimental-setup-body>.field-hint{display:block;margin-top:10px;line-height:1.5}
+.pairwise-transfer-card{margin-top:16px}
+.pairwise-transfer-card[hidden]{display:none}
+.transfer-result-controls{display:flex;align-items:center;gap:10px;min-width:min(440px,55%)}
+.transfer-result-controls label{flex:1}
+.transfer-matrix{width:100%;max-width:100%;overflow:hidden}
+.transfer-matrix-scroll{max-width:100%;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.transfer-matrix-table{width:max-content;min-width:100%;border-collapse:separate;border-spacing:0;color:#354339;font-size:12px}
+.transfer-matrix-table th,.transfer-matrix-table td{min-width:155px;max-width:230px;padding:11px;border-right:1px solid #dce4da;border-bottom:1px solid #dce4da;text-align:left;vertical-align:top}
+.transfer-matrix-table thead th{position:sticky;top:0;z-index:1;background:#edf2eb;color:#455b49;font-weight:700}
+.transfer-matrix-table tbody th{position:sticky;left:0;background:#f7f9f5;color:#455b49}
+.transfer-matrix-table td{background:#fff}
+.transfer-matrix-table td b,.transfer-matrix-table td span,.transfer-matrix-table td small{display:block}
+.transfer-matrix-table td b{color:#315f3f;font-size:13px}
+.transfer-matrix-table td span{margin-top:4px;color:#394b3f}
+.transfer-matrix-table td small{margin-top:5px;color:#748176;font-size:10px;line-height:1.45}
+.transfer-matrix-table .transfer-diagonal{min-width:90px;background:#f2f4ee;color:#9aa397;text-align:center}
+.transfer-matrix-table .transfer-missing{color:#889287}
+.transfer-legend{display:flex;justify-content:space-between;gap:12px;margin:9px 0;color:#788578;font-size:11px;flex-wrap:wrap}
+.transfer-shift-note{margin:0}
+html[data-theme="dark"] .experimental-setup{background:#202c24;border-color:#536557;color:#e0e9e1}
+html[data-theme="dark"] .experimental-setup>summary{color:#b8d7bb}
+html[data-theme="dark"] .experimental-setup-body>p,html[data-theme="dark"] .transfer-summary{color:#d0ddd1}
+html[data-theme="dark"] .experimental-setup-fields label,html[data-theme="dark"] .transfer-result-controls label{color:#c0cdc1}
+html[data-theme="dark"] .experimental-setup-fields select,html[data-theme="dark"] .transfer-result-controls select{background:#18221c;border-color:#536557;color:#edf3ed}
+html[data-theme="dark"] .transfer-matrix-table{color:#d0ddd1}
+html[data-theme="dark"] .transfer-matrix-table th,html[data-theme="dark"] .transfer-matrix-table td{border-color:#405045}
+html[data-theme="dark"] .transfer-matrix-table thead th{background:#28362b;color:#e0e9e1}
+html[data-theme="dark"] .transfer-matrix-table tbody th{background:#202c24;color:#d2ded3}
+html[data-theme="dark"] .transfer-matrix-table td{background:#1d2721}
+html[data-theme="dark"] .transfer-matrix-table td b{color:#b8d7bb}
+html[data-theme="dark"] .transfer-matrix-table td span{color:#d0ddd1}
+html[data-theme="dark"] .transfer-matrix-table td small,html[data-theme="dark"] .transfer-legend{color:#b0bcb1}
+html[data-theme="dark"] .transfer-matrix-table .transfer-diagonal{background:#26332a;color:#88968a}
+@media(max-width:700px){.experimental-setup-fields{grid-template-columns:1fr}.transfer-result-controls{min-width:0;width:100%;flex-direction:column;align-items:stretch}.transfer-result-controls label{width:100%}.pairwise-transfer-card .chart-title{align-items:flex-start;flex-direction:column}}
