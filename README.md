@@ -38,6 +38,8 @@ For trait mapping, first run a spectral-only PLSR calibration. Choose **Export l
 
 The **Local Trait Prediction** page can fit one reference PLSR model from the labeled GreenHyperSpectra CSV, predict a user's wavelength-labeled spectra, or prepare a model for the Tanager-1 wavelength profile. It uses nested source-grouped validation (inner component selection within outer held-out datasets) and can export a mapping JSON for the local raster mapper. GreenHyperSpectra is not bundled; users download and load its labeled table under the dataset's CC BY-NC 4.0 terms. Its cross-source validation does not establish accuracy for a new sensor or site.
 
+After browser PLSR completes in Canopy Local, the advanced custom pipeline can pass that run's inputs, manifest, and diagnostics into a selected Python script. It runs with the local user's permissions, so only trusted code should be used; see the custom-analysis contract.
+
 Scene support depends on the GDAL-readable layout and georeferencing in the file. Review wavelengths or band order, units, scale/offset, masks, and calibration domain before mapping. Scenes without a usable CRS/affine transform or supported image subdataset may need sensor-specific preparation first. When wavelength ranges overlap only partially, raw or mean-centered models can opt into shared-range mapping: Canopy interpolates within sensor coverage, omits calibration wavelengths outside that range, and records the reduced spectral support. Validate these predictions against independent field data; SNV/vector models require a calibration covering the full range. The map uses the final full-data fit and does not estimate per-pixel uncertainty or establish transferability.
 
 ## Examples, custom analysis, and data
@@ -50,22 +52,21 @@ Scene support depends on the GDAL-readable layout and georeferencing in the file
 ## Repository layout
 
 ```text
-index.html                                  Browser PLSR workbench markup
-try.html, try-lookup.js                      Standalone TRY species-proxy lookup and response CSV export
-app.js                                       Embedded PLSR engine, inputs, plots, and exports
-styles.css, theme.js                         Shared visual system, dark mode, and runtime links
-Canopy.command, Canopy.bat                 macOS and Windows local launchers
-canopy_local.py, canopy-local.js            Local Python service and preparation client
-mapping.html, local-mapping.js              Local full-resolution scene mapping and inspection
-trait-prediction.html, trait-prediction.js  Local GreenHyperSpectra PLSR fit and spectrum prediction
-trait_prediction.py                         Source-grouped reference-model fitting and prediction
-geospatial/                                 Rasterio scene tools and dependencies
-examples.html, examples/                    Practice guide and compact/example data documentation
-custom-analysis/                            Local post-PLSR script contract, runner, and starter template
-tools/                                      Reproducible example-data preparation utilities
+index.html, examples.html, ...       Root-level GitHub Pages entry points
+assets/
+  css/styles.css                     Shared visual system and dark mode
+  js/                                 Browser workflows and local-service clients
+local/
+  canopy_local.py                    Loopback Python service and local job APIs
+  trait_prediction.py                Source-grouped trait-reference model
+geospatial/                           Rasterio scene processing and dependencies
+custom-analysis/                      Post-PLSR pipeline contract, runner, template
+examples/                             Dataset guides, compact data, and provenance
+tools/                                Reproducible example-data preparation scripts
+Canopy.command, Canopy.bat            macOS and Windows launchers
 ```
 
-Root-level HTML and launcher files are intentional entry points used by GitHub Pages and both desktop launchers. Supporting tools and data are grouped in the existing subdirectories; keeping these paths avoids breaking page links and launcher commands.
+HTML pages stay at the repository root as stable GitHub Pages URLs. Supporting browser assets and local Python code are grouped by role; launchers start `local/canopy_local.py` while the service serves pages from the repository root.
 
 ## Method and dataset references
 

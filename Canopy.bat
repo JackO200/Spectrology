@@ -35,6 +35,6 @@ if errorlevel 1 (
     exit /b 1
   )
 )
-.venv\Scripts\python.exe canopy_local.py --open
+.venv\Scripts\python.exe local\canopy_local.py --open
 if errorlevel 1 pause
 pause

@@ -6,7 +6,7 @@ for large GDAL/Rasterio work, so hyperspectral files can be processed in
 bounded windows without Pyodide or a remote server. The service binds only to
 127.0.0.1 and keeps uploads/results in a temporary directory removed at exit.
 
-Start it with ``python canopy_local.py --open`` or the included desktop
+Start it with ``python local/canopy_local.py --open`` or the included desktop
 launcher. Directly opening index.html cannot start a Python process: browsers
 intentionally prevent web pages from launching arbitrary local programs.
 """
@@ -33,7 +33,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 HOST = "127.0.0.1"
 PORT = 8765
 UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024
@@ -364,7 +364,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
                 raise ValueError("The uploaded spectra table expired. Select it again.")
             if not unknown and wavelength_profile != "tanager1":
                 raise ValueError("Upload a table of unknown spectra, or choose the Tanager-1 scene profile.")
-            predictor_path = ROOT / "trait_prediction.py"
+            predictor_path = ROOT / "local" / "trait_prediction.py"
             spec = importlib.util.spec_from_file_location("canopy_trait_prediction", predictor_path)
             if spec is None or spec.loader is None:
                 raise RuntimeError("The local trait prediction module could not be loaded.")

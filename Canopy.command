@@ -21,4 +21,4 @@ if ! .venv/bin/python -c 'import rasterio, h5py' >/dev/null 2>&1; then
   .venv/bin/python -m pip install --upgrade pip
   .venv/bin/python -m pip install -r geospatial/requirements.txt
 fi
-exec .venv/bin/python canopy_local.py --open
+exec .venv/bin/python local/canopy_local.py --open

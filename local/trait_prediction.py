@@ -308,7 +308,7 @@ def fit_predict_multi(reference_path: Path, unknown_path: Path | None, traits: l
     if unknown_path is None:
         if wavelength_profile != "tanager1":
             raise ValueError("Upload your spectra table, or choose the Tanager-1 profile to build a scene mapping model.")
-        catalog_path = Path(__file__).resolve().parent / "examples" / "tanager" / "tanager1-band-centers.json"
+        catalog_path = Path(__file__).resolve().parent.parent / "examples" / "tanager" / "tanager1-band-centers.json"
         try:
             catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
             unknown_axis = [value for value, good in zip(catalog["wavelengths"], catalog["good_wavelengths"]) if good]
