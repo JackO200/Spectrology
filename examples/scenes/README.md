@@ -2,9 +2,9 @@
 
 ## NEON AOP / San Joaquin Experimental Range
 
-`neon_sjer_demo.h5` is a 100 × 100 pixel, 107-band subset for the Spectrology scene explorer. It was cropped from NEON's public teaching subset for the San Joaquin Experimental Range (SJER), which itself retains every fourth band and a 500 × 500 pixel area from a 2019 NEON AOP reflectance tile. The crop retains NEON wavelength and coordinate metadata and adjusts the map origin and extent to its 100 m footprint. The compact file is supported in the browser Scene Explorer for metadata inspection, false-color preview, and point-spectrum extraction. Full-resolution mapping remains a Spectrology Local workflow.
+`neon_sjer_demo.h5` is a 100 × 100 pixel, 107-band subset for Spectrology local scene workflows. It was cropped from NEON's public teaching subset for the San Joaquin Experimental Range (SJER), which itself retains every fourth band and a 500 × 500 pixel area from a 2019 NEON AOP reflectance tile. The crop retains NEON wavelength and coordinate metadata and adjusts the map origin and extent to its 100 m footprint. Use Spectrology Local to inspect this crop and run supported local workflows. Browser-based scene previews are no longer included.
 
-The file is a compact scene sample, not a PLSR calibration or field-validated map. Open the bundled crop in Scene Explorer for browser preview and pixel spectra. Use Spectrology Local to map the full native grid. The larger source tile is not included.
+The file is a compact scene sample, not a PLSR calibration or field-validated map. Open the bundled crop in Spectrology Local to inspect pixels or map a compatible calibration across the native grid. The larger source tile is not included.
 
 Sources:
 
@@ -16,7 +16,7 @@ The subsetting script is `tools/prepare_guided_subsets.py`. The original full NE
 
 ## EMIT methane-plume browse tile
 
-`emit_mars_rgb_demo.tif` is a compact 256 × 256, four-band GeoTIFF tile associated with an EMIT methane-plume example over Turkmenistan (2023-04-17). It opens directly in the scene explorer for a quick GeoTIFF and pixel-inspection walkthrough. It is a visualization product, not the EMIT 285-band Level 2A reflectance cube: the three values at a clicked pixel are RGB channels, not wavelength-resolved reflectance, and are not suitable for spectral classification.
+`emit_mars_rgb_demo.tif` is a compact 256 × 256, four-band GeoTIFF tile associated with an EMIT methane-plume example over Turkmenistan (2023-04-17). Use it as a local GeoTIFF and pixel-inspection example. It is a visualization product, not the EMIT 285-band Level 2A reflectance cube: the three values at a clicked pixel are RGB channels, not wavelength-resolved reflectance, and are not suitable for spectral classification.
 
 Source: [MARS-Hyperspectral-EMIT-mini](https://huggingface.co/datasets/previtus/MARS-Hyperspectral-EMIT-mini), derived tile `EMIT_L1B_RAD_001_20230417T095836_2310707_011_EMIT_CH4_PlumeComplex-15/rgb.tif`. The dataset page specifies CC BY-NC-SA 4.0; see its license and attribution terms before reusing the sample.
 

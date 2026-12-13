@@ -484,45 +484,6 @@ html[data-theme="dark"] .custom-security-note{background:#352d22;border-color:#b
 .spatial-legend span:last-child{margin-left:auto;font:12px var(--sans)}
 @media(max-width:620px){.spatial-controls{align-items:stretch;flex-direction:column}.spatial-controls>label:first-child{align-items:flex-start;flex-direction:column}.spatial-controls select{width:100%}.spatial-result{padding:10px}.spatial-legend{font-size:10px}.spatial-legend span:last-child{margin-left:0;width:100%}}
 
-/* Scene explorer: local HSI cube selection, RGB inspection, point spectra, and metadata. */
-.scene-explorer{margin:28px 0;padding:22px;background:#fbfcf8;border:1px solid #dfe6dc;border-radius:8px;min-width:0;scroll-margin-top:18px}
-.scene-intro,.scene-limit-note{max-width:1050px;color:#718075;font-size:15px;line-height:1.65;overflow-wrap:anywhere}
-.scene-upload-row{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(230px,.8fr);gap:14px;align-items:stretch;margin:16px 0}
-.scene-file-picker{min-height:145px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;text-align:center;padding:15px;border:1px dashed #a8bea9;border-radius:6px;background:#f3f7f1;cursor:pointer;color:#536759}
-.scene-file-picker.dragging{border-color:#477653;background:#eaf2e8;box-shadow:0 0 0 3px rgba(71,118,83,.1)}
-.scene-file-picker .upload-cloud{font-size:25px;color:#6f9573}
-.scene-file-picker strong{max-width:100%;font-size:17px;overflow-wrap:anywhere}
-.scene-file-picker span{font-size:15px;text-decoration:underline;text-underline-offset:3px}
-.scene-file-picker small{max-width:740px;color:#8a9588;font-size:13px;line-height:1.45}
-.scene-status{display:flex;align-items:center;padding:16px;border:1px solid #e2e8df;border-radius:6px;background:#fff;color:#617265;font-size:15px;line-height:1.6;overflow-wrap:anywhere}
-.scene-status.error{border-color:#e6c4b2;background:#fbf3ef;color:#9a5338}
-.scene-workspace[hidden]{display:none}
-.scene-meta-grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(260px,.75fr);gap:14px;min-width:0}
-.scene-map-card,.scene-info-card,.scene-spectrum-card{min-width:0;padding:16px;background:#fff;border:1px solid #e3e8e0;border-radius:6px}
-.scene-card-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
-.scene-card-heading>div{display:flex;align-items:center;gap:10px;min-width:0}
-.scene-card-heading h3{margin:0;font:600 16px var(--display);color:#2c3930}
-.scene-rgb-controls{display:flex;gap:10px;flex-wrap:wrap;margin:5px 0 12px}
-.scene-rgb-controls label{display:flex;align-items:center;gap:7px;color:#738174;font-size:13px}
-.scene-rgb-controls select{max-width:150px;padding:6px;border:1px solid #dfe5dc;border-radius:4px;background:#fbfcf9;color:#465549}
-.scene-canvas-frame{display:grid;place-items:center;max-width:100%;min-height:220px;max-height:66vh;overflow:auto;background:#101814;border:1px solid #dfe5dc;border-radius:4px;scrollbar-width:thin}
-.scene-canvas-frame canvas{display:block;width:auto;max-width:100%;max-height:64vh;object-fit:contain;cursor:crosshair;image-rendering:auto}
-.scene-pixel-position,.scene-spectrum-note{margin:9px 0 0;color:#79867a;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
-.scene-metadata{display:grid;grid-template-columns:1fr;gap:0;margin:0}
-.scene-metadata>div{display:grid;grid-template-columns:minmax(105px,.8fr) minmax(0,1.2fr);gap:8px;padding:9px 0;border-bottom:1px solid #edf0eb}
-.scene-metadata dt{color:#829083;font-size:13px}.scene-metadata dd{margin:0;color:#435348;font-size:13px;font-weight:600;overflow-wrap:anywhere}
-.scene-info-card details{margin-top:13px;color:#5e7161;font-size:13px}
-.scene-info-card summary{cursor:pointer;font-weight:600}
-.scene-info-card pre{max-height:210px;overflow:auto;padding:10px;background:#f6f8f4;border-radius:4px;color:#59685b;font:11px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
-.scene-spectrum-card{margin-top:14px}
-.scene-spectrum-scroll{width:100%;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
-.scene-spectrum-scroll svg{display:block;width:100%;min-width:760px;height:auto}
-.scene-empty{display:grid;place-items:center;min-height:120px;color:#8a9689;font-size:14px}
-.scene-profile-legend{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
-.scene-profile-legend span{padding:5px 8px;border-left:3px solid var(--profile-color);background:#f6f8f4;color:#59685b;font-size:12px;overflow-wrap:anywhere}
-.scene-limit-note{margin-top:14px;padding:12px 14px;border-left:3px solid #c7a474;background:#f8f5ec;color:#807762}
-@media(max-width:850px){.scene-meta-grid{grid-template-columns:1fr}.scene-upload-row{grid-template-columns:1fr}}
-@media(max-width:560px){.scene-explorer{padding:13px}.scene-map-card,.scene-info-card,.scene-spectrum-card{padding:11px}.scene-file-picker{min-height:125px}.scene-rgb-controls label{width:100%;justify-content:space-between}.scene-rgb-controls select{max-width:65%}.scene-metadata>div{grid-template-columns:100px minmax(0,1fr)}}
 /* In-house processing page: local Python command cards, method notes, and literature context. */
 .processing-hero{grid-template-columns:1.1fr .9fr;min-height:270px}.processing-hero-card{padding:24px;background:#e7eee4;border:1px solid #dbe5d9;border-radius:9px}.processing-hero-card>div{display:grid;gap:12px;margin:20px 0}.processing-hero-card b{font:600 13px var(--display);color:#395945}.processing-hero-card i{font:normal 16px var(--mono);color:#bd8056}.processing-hero-card p,.processing-lead{font-size:14px;line-height:1.7;color:#68776d}.processing-section,.processing-reading{margin-top:34px;padding:24px;background:#fff;border:1px solid #e5e9e3;border-radius:8px}.processing-lead{max-width:1000px;margin:15px 0 21px}.processing-lead code,.processing-card code{font:12px var(--mono);color:#4e7055}.processing-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.hytools-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.processing-card{min-width:0;padding:18px;background:#fafbf8;border:1px solid #e5e9e2;border-radius:7px}.processing-card h3{font:600 16px var(--display);margin:8px 0}.processing-card p,.processing-card li{font-size:13px;line-height:1.65;color:#69776d}.processing-card ul{padding-left:19px}.processing-card li+li{margin-top:8px}.processing-card pre{max-width:100%;overflow:auto;padding:13px;background:#202a25;border-radius:5px;color:#e4eee2;font:12px/1.6 var(--mono);white-space:pre}.processing-card pre code{color:inherit;font:inherit}.processing-card .practice-note{font-size:12px;line-height:1.55}.processing-note{margin-top:16px;padding:13px 15px;background:#f2f3ec;border-left:3px solid #bd8056;border-radius:4px;color:#69766c;font-size:13px;line-height:1.65}.processing-note a{color:#416d50;text-decoration:underline;font-weight:600}.processing-reading{background:#e8eee5}.processing-paper-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px;margin-top:19px}.processing-paper-grid>a{display:flex;flex-direction:column;gap:8px;padding:17px;background:#fff;border:1px solid #dce5d9;border-radius:7px}.processing-paper-grid b{font:600 15px/1.4 var(--display);color:#2d3931}.processing-paper-grid small{font-size:12px;color:#748177}.processing-paper-grid p{font-size:13px;line-height:1.6;color:#6e7b71;margin:0}.processing-paper-grid>a:hover{border-color:#86a58a;transform:translateY(-2px);transition:transform .18s ease,border-color .18s ease}@media(max-width:1000px){.processing-grid,.processing-paper-grid{grid-template-columns:1fr 1fr}}@media(max-width:760px){.processing-hero,.hytools-grid,.processing-grid,.processing-paper-grid{grid-template-columns:1fr}.processing-section,.processing-reading{padding:18px}.processing-hero-card{padding:18px}}
 
@@ -540,9 +501,9 @@ html[data-theme="dark"] .brand,html[data-theme="dark"] h1,html[data-theme="dark"
 html[data-theme="dark"] .workspace-label,html[data-theme="dark"] .breadcrumb,html[data-theme="dark"] .aside-number,html[data-theme="dark"] .step-kicker,html[data-theme="dark"] .settings-kicker,html[data-theme="dark"] .mini-label,html[data-theme="dark"] .reading-type{color:#9aa99c}
 html[data-theme="dark"] .nav-item{color:#a1aea3}html[data-theme="dark"] .nav-item.active{background:#293a2e;color:#c4ddc7}html[data-theme="dark"] .field-note,html[data-theme="dark"] .table-preview{background:#243229;color:#d5ded5}html[data-theme="dark"] .field-note p,html[data-theme="dark"] .hero-sub,html[data-theme="dark"] .practice-intro>p,html[data-theme="dark"] .practice-guide li span,html[data-theme="dark"] .processing-lead,html[data-theme="dark"] .processing-card p,html[data-theme="dark"] .processing-card li,html[data-theme="dark"] .processing-paper-grid p,html[data-theme="dark"] .example-note p{color:#b0bcb1}
 html[data-theme="dark"] .topbar,html[data-theme="dark"] .hero,html[data-theme="dark"] .section-heading,html[data-theme="dark"] .stepper>i{border-color:#344138}
-html[data-theme="dark"] .upload-card,html[data-theme="dark"] .settings-card,html[data-theme="dark"] .chart-card,html[data-theme="dark"] .interpret-card,html[data-theme="dark"] .aside-card,html[data-theme="dark"] .run-record,html[data-theme="dark"] .practice-section,html[data-theme="dark"] .example-note,html[data-theme="dark"] .processing-section,html[data-theme="dark"] .processing-reading,html[data-theme="dark"] .processing-card,html[data-theme="dark"] .processing-paper-grid>a,html[data-theme="dark"] .scene-map-card,html[data-theme="dark"] .scene-info-card,html[data-theme="dark"] .scene-spectrum-card,html[data-theme="dark"] .spatial-upload-card,html[data-theme="dark"] .spatial-result,html[data-theme="dark"] .local-processing-card{background:var(--white);border-color:#354239;color:var(--ink)}
-html[data-theme="dark"] .drop-zone,html[data-theme="dark"] .response-option,html[data-theme="dark"] .metadata-option,html[data-theme="dark"] .metric,html[data-theme="dark"] .scene-file-picker,html[data-theme="dark"] .spatial-drop,html[data-theme="dark"] .local-service-banner,html[data-theme="dark"] .local-job-result,html[data-theme="dark"] .processing-hero-card{background:#243229;border-color:#435449;color:#d4dfd5}
-html[data-theme="dark"] .drop-zone strong,html[data-theme="dark"] .card-top p,html[data-theme="dark"] .field-hint,html[data-theme="dark"] .file-meta,html[data-theme="dark"] .scene-metadata dd,html[data-theme="dark"] .scene-spectrum-note,html[data-theme="dark"] .spatial-caveat,html[data-theme="dark"] .dataset-cite,html[data-theme="dark"] .footer,html[data-theme="dark"] .sidebar-meta,html[data-theme="dark"] .method-foot{color:#a8b6aa}
+html[data-theme="dark"] .upload-card,html[data-theme="dark"] .settings-card,html[data-theme="dark"] .chart-card,html[data-theme="dark"] .interpret-card,html[data-theme="dark"] .aside-card,html[data-theme="dark"] .run-record,html[data-theme="dark"] .practice-section,html[data-theme="dark"] .example-note,html[data-theme="dark"] .processing-section,html[data-theme="dark"] .processing-reading,html[data-theme="dark"] .processing-card,html[data-theme="dark"] .processing-paper-grid>a,html[data-theme="dark"] .spatial-upload-card,html[data-theme="dark"] .spatial-result,html[data-theme="dark"] .local-processing-card{background:var(--white);border-color:#354239;color:var(--ink)}
+html[data-theme="dark"] .drop-zone,html[data-theme="dark"] .response-option,html[data-theme="dark"] .metadata-option,html[data-theme="dark"] .metric,html[data-theme="dark"] .spatial-drop,html[data-theme="dark"] .local-service-banner,html[data-theme="dark"] .local-job-result,html[data-theme="dark"] .processing-hero-card{background:#243229;border-color:#435449;color:#d4dfd5}
+html[data-theme="dark"] .drop-zone strong,html[data-theme="dark"] .card-top p,html[data-theme="dark"] .field-hint,html[data-theme="dark"] .file-meta,html[data-theme="dark"] .spatial-caveat,html[data-theme="dark"] .dataset-cite,html[data-theme="dark"] .footer,html[data-theme="dark"] .sidebar-meta,html[data-theme="dark"] .method-foot{color:#a8b6aa}
 html[data-theme="dark"] input,html[data-theme="dark"] select,html[data-theme="dark"] textarea{background:#18221c;color:#e0e8e0;border-color:#46554a}html[data-theme="dark"] input::placeholder{color:#89968b}
 html[data-theme="dark"] .response-select,html[data-theme="dark"] .metadata-select,html[data-theme="dark"] .try-proxy-option,html[data-theme="dark"] .practice-note,html[data-theme="dark"] .processing-note,html[data-theme="dark"] .local-bounds-fields{background:#202c24;border-color:#3a493e;color:#c1ccc2}
 html[data-theme="dark"] .practice-guide,html[data-theme="dark"] .norway-practice .practice-guide,html[data-theme="dark"] .reading-caveat,html[data-theme="dark"] .processing-card,html[data-theme="dark"] .local-processing-card{border-color:#39483d}
@@ -565,13 +526,13 @@ html[data-theme="dark"] .processing-paper-grid small,html[data-theme="dark"] .pr
 html:not(.local-runtime-ready) .engine-badge,html:not(.local-runtime-ready) a[href*="processing.html"],html:not(.local-runtime-ready) a[href*="mapping.html"],html:not(.local-service-ready) .nav-item[href*="trait-prediction.html"]{display:none!important}
 html[data-theme="dark"] .table-head,html[data-theme="dark"] .table-preview>div:not(.table-title),html[data-theme="dark"] .data-table th,html[data-theme="dark"] .data-table td,html[data-theme="dark"] .prediction-matrix th,html[data-theme="dark"] .correlation-matrix th,html[data-theme="dark"] .correlation-matrix td{border-color:#405045}
 html[data-theme="dark"] .correlation-matrix th,html[data-theme="dark"] .prediction-matrix th,html[data-theme="dark"] .data-table th{background:#243229;color:#d2ded3}
-html[data-theme="dark"] .correlation-domain{background:#2a3d30;color:#b9d1bc}html[data-theme="dark"] .scene-spectrum-plot,html[data-theme="dark"] .chart-plot,html[data-theme="dark"] .correlation-table-scroll,html[data-theme="dark"] .prediction-matrix-scroll{background:#1a241e}
+html[data-theme="dark"] .correlation-domain{background:#2a3d30;color:#b9d1bc}html[data-theme="dark"] .chart-plot,html[data-theme="dark"] .correlation-table-scroll,html[data-theme="dark"] .prediction-matrix-scroll{background:#1a241e}
 html[data-theme="dark"] .hero-art.ascii-art{background:linear-gradient(145deg,#182a30,#1a3b3a 55%,#394638)}html[data-theme="dark"] .ascii-topline,html[data-theme="dark"] .ascii-bottomline{color:#d1decf}
 html[data-theme="dark"] .processing-hero-card{background:#223128;border-color:#3b4a3f}html[data-theme="dark"] .processing-card pre{background:#101713;border:1px solid #344138}
 html[data-theme="dark"] .engine-badge,html[data-theme="dark"] .theme-toggle{border-color:#445449;color:#c4d3c6}html[data-theme="dark"] .theme-toggle:hover,html[data-theme="dark"] .engine-badge:hover{background:#29382d}
 html[data-theme="dark"] .primary-btn{color:#f4f8f2}html[data-theme="dark"] .outline-btn,html[data-theme="dark"] .quiet-btn,html[data-theme="dark"] .text-link{color:#b6d3b8}
 html[data-theme="dark"] svg text{fill:#bdc9bf!important}html[data-theme="dark"] svg line[stroke="#68786e"],html[data-theme="dark"] svg line[stroke="#78877b"],html[data-theme="dark"] svg line[stroke="#bdc8bd"]{stroke:#718073!important}
-html[data-theme="dark"] .footer{border-color:#344138}html[data-theme="dark"] .scene-status.error,html[data-theme="dark"] .notice.error{background:#432d2a;color:#f0b5a5}
+html[data-theme="dark"] .footer{border-color:#344138}html[data-theme="dark"] .notice.error{background:#432d2a;color:#f0b5a5}
 @media(max-width:760px){.engine-badge{font-size:0;padding:7px}.engine-badge:after{content:"Local";font-size:9px}}
 
 /* Local Rasterio job panel: upload, subdataset inspection, explicit processing options, and queued run feedback. */
@@ -684,8 +645,6 @@ html[data-theme="dark"] .example-note,
 html[data-theme="dark"] .processing-section,
 html[data-theme="dark"] .processing-reading,
 html[data-theme="dark"] .processing-card,
-html[data-theme="dark"] .scene-info-card,
-html[data-theme="dark"] .scene-spectrum-card,
 html[data-theme="dark"] .spatial-upload-card,
 html[data-theme="dark"] .spatial-result{border-color:#4a5d4e}
 html[data-theme="dark"] .field-hint,
@@ -880,23 +839,6 @@ html[data-theme="dark"] .compare-spectrum-detail{background:#202c24;border-color
 html[data-theme="dark"] .compare-spectrum-detail>p,
 html[data-theme="dark"] .compare-spectrum-legend{color:#d0ddd1}
 
-/* Scene Explorer dark-mode contrast: keep the standalone panel, upload surface,
-   status card, and explanatory note readable against the dark application shell. */
-html[data-theme="dark"] .scene-explorer{background:#1d2721;border-color:#4a5d4e;color:#e3e9e3}
-html[data-theme="dark"] .scene-explorer h2,html[data-theme="dark"] .scene-explorer .scene-card-heading h3{color:#edf3ed}
-html[data-theme="dark"] .scene-explorer .step-kicker,html[data-theme="dark"] .scene-explorer .mini-label{color:#a8c9ad}
-html[data-theme="dark"] .scene-intro,html[data-theme="dark"] .scene-explorer .scene-rgb-controls label,html[data-theme="dark"] .scene-pixel-position,html[data-theme="dark"] .scene-spectrum-note{color:#d0ddd1}
-html[data-theme="dark"] .scene-file-picker small{color:#c0cdc1}
-html[data-theme="dark"] .scene-status{background:#202c24;border-color:#536557;color:#e0e9e1}
-html[data-theme="dark"] .scene-status.error{background:#432d2a;border-color:#a86b5b;color:#ffd0c1}
-html[data-theme="dark"] .scene-rgb-controls select{background:#18221c;border-color:#536557;color:#edf3ed}
-html[data-theme="dark"] .scene-metadata>div{border-color:#3b4b40}
-html[data-theme="dark"] .scene-metadata dt{color:#a8b6aa}
-html[data-theme="dark"] .scene-metadata dd,html[data-theme="dark"] .scene-info-card details{color:#e0e9e1}
-html[data-theme="dark"] .scene-info-card pre{background:#18221c;color:#d0ddd1}
-html[data-theme="dark"] .scene-profile-legend span{background:#243229;color:#d0ddd1}
-html[data-theme="dark"] .scene-limit-note{background:#352d22;border-color:#c79469;color:#ecd9bd}
-
 /* Optional transfer experiment controls and directed source-to-target result matrix. */
 .experimental-setup{grid-column:1/-1;min-width:0;padding:11px 13px;border:1px solid #dfe6dc;border-radius:5px;background:#f7f9f5}
 .experimental-setup>summary{cursor:pointer;color:#426d4d;font:600 13px var(--display)}
@@ -1060,3 +1002,68 @@ html[data-theme="dark"] .method-references a{color:#b8d7bb}
 .reading-grid#readingTrack b,.reading-grid#readingTrack small,.reading-grid#readingTrack .reading-note{overflow-wrap:anywhere;word-break:normal}
 .reading-viewport{overflow-y:hidden}
 @media(max-width:700px){.reading-grid#readingTrack>a{flex-basis:90%;min-height:220px}}
+
+/* Collapsible help keeps form cards compact while leaving explanations one click away. */
+.help-popout{margin-top:5px;min-width:0;color:#647267;font-size:11px;line-height:1.55}
+.help-popout>summary{display:inline-flex;align-items:center;gap:5px;cursor:pointer;color:#456c4e;font-size:11px;font-weight:600;list-style:none}
+.help-popout>summary::-webkit-details-marker{display:none}
+.help-popout>summary::before{content:'ⓘ';font-size:12px}
+.help-popout[open]>summary{margin-bottom:5px}
+.help-popout[open] .field-hint{display:block;margin:0;padding:8px 10px;border-left:2px solid #9bb69b;border-radius:0 4px 4px 0;background:#f5f7f2;color:#647267;line-height:1.55}
+
+/* PCA loading values are available as a scrollable companion to the biplot. */
+.pca-loading-caption{margin:3px 0 0;color:#718075;font-size:11px;line-height:1.45}
+.pca-loading-table{max-height:280px;overscroll-behavior:contain;scrollbar-width:thin}
+.pca-loading-table .group-stats-table th:first-child{min-width:90px}
+.pca-loading-table .group-stats-table td,.pca-loading-table .group-stats-table th{font-variant-numeric:tabular-nums}
+
+/* Dark-mode output surfaces keep light text on dark panels, including nested tables. */
+html[data-theme="dark"] .model-output,
+html[data-theme="dark"] .prediction-card,
+html[data-theme="dark"] .group-analysis-plots>div,
+html[data-theme="dark"] .group-analysis-stats>div{background:#1d2721;border-color:#4a5d4e;color:#e3e9e3}
+html[data-theme="dark"] .group-analysis-plots h4,
+html[data-theme="dark"] .group-analysis-stats h4,
+html[data-theme="dark"] .pca-loading-caption{color:#d0ddd1}
+html[data-theme="dark"] .group-analysis-stats p{color:#c0cdc1}
+html[data-theme="dark"] .group-stats-table,
+html[data-theme="dark"] .group-stats-table th,
+html[data-theme="dark"] .group-stats-table td{background:#1d2721;color:#dbe5dc;border-color:#536557}
+html[data-theme="dark"] .group-stats-table th:first-child,
+html[data-theme="dark"] .group-stats-table tbody th{background:#28362b;color:#e0e9e1}
+html[data-theme="dark"] .group-stats-table thead th{background:#304638;color:#edf4ee}
+html[data-theme="dark"] .metadata-score-list>div{background:#202c24;border-color:#46574a}
+html[data-theme="dark"] .metadata-score-list span{color:#d0ddd1}
+html[data-theme="dark"] .metadata-score-list b{color:#b8d7bb}
+html[data-theme="dark"] .heatmap-label,
+html[data-theme="dark"] .heatmap-legend,
+html[data-theme="dark"] .heatmap-legend small,
+html[data-theme="dark"] .trait-picker{color:#d0ddd1}
+html[data-theme="dark"] .help-popout{color:#c0cdc1}
+html[data-theme="dark"] .help-popout>summary{color:#b8d7bb}
+html[data-theme="dark"] .help-popout[open] .field-hint{background:#202c24;border-color:#84a987;color:#d0ddd1}
+html[data-theme="dark"] .correlation-matrix thead .correlation-corner,
+html[data-theme="dark"] .correlation-matrix tbody .correlation-band{background:#202c24;color:#e0e9e1;border-color:#536557}
+html[data-theme="dark"] .correlation-matrix td{background:#1d2721;color:#dbe5dc;border-color:#536557}
+html[data-theme="dark"] .correlation-matrix td.is-significant.is-positive{background:#31523a;color:#e3f0e4}
+html[data-theme="dark"] .correlation-matrix td.is-significant.is-negative{background:#50352c;color:#f0ddd3}
+html[data-theme="dark"] .correlation-matrix td.correlation-unavailable,
+html[data-theme="dark"] .correlation-matrix td.correlation-filtered{background:#202c24;color:#a9b8ac}
+html[data-theme="dark"] .prediction-matrix thead th,
+html[data-theme="dark"] .prediction-matrix thead th:first-child,
+html[data-theme="dark"] .prediction-matrix tbody th{background:#28362b;color:#e0e9e1;border-color:#536557}
+html[data-theme="dark"] .prediction-matrix tbody td{color:#25332c}
+html[data-theme="dark"] .pca-loading-vector{stroke:#a8c9ad!important}
+html[data-theme="dark"] marker#pcaLoadingArrow path{fill:#a8c9ad!important}
+html[data-theme="dark"] .pca-loading-label{fill:#c7e0ca!important}
+html[data-theme="dark"] .heatmap-note,
+html[data-theme="dark"] .interpret-card>p,
+html[data-theme="dark"] .vip-summary-intro,
+html[data-theme="dark"] .vip-summary-foot,
+html[data-theme="dark"] .caution-card p,
+html[data-theme="dark"] .run-record p,
+html[data-theme="dark"] .metadata-score-heading{color:#c6d3c8}
+html[data-theme="dark"] .correlation-limit{background:#202c24;border-color:#536557;color:#d0ddd1}
+html[data-theme="dark"] .followon-select{background:#202c24;border-color:#46574a;color:#c0cdc1}
+html[data-theme="dark"] .followon-select>span,
+html[data-theme="dark"] .followon-select label{color:#d0ddd1}

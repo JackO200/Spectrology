@@ -183,7 +183,7 @@
       elements.download.href = job.download_url;
       elements.download.download = job.filename;
       elements.result.hidden = false;
-      elements.message.textContent = 'Preparation complete. Download the GeoTIFF and open it in the Spectrology scene explorer or mapping workflow.';
+      elements.message.textContent = 'Preparation complete. Download the GeoTIFF and open it in the Spectrology mapping workflow.';
       elements.state.textContent = 'COMPLETE';
     } catch (error) {
       elements.message.textContent = error.message;

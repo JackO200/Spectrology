@@ -46,7 +46,7 @@ Rows with missing values in unused columns remain eligible. Missing IDs, selecte
 
 ### Results and exports
 
-Categorical spectral comparison is available alongside PLSR. Choose a group field such as species from either table to plot group mean spectra with ±1 SD, inspect a centered-spectrum PCA score plot, rank bands by one-way ANOVA F score, and estimate group classification with sample-level cross-validated PLS-DA. Clear all numeric responses to run the categorical comparison by itself. PCA is unsupervised; PLS-DA accuracy is exploratory and sample-level splits can overstate performance when related replicates occur across folds. Group comparison results can be downloaded as a ZIP with group spectra, scores, confusion counts, and band F scores.
+Categorical spectral comparison is available alongside PLSR. Choose a group field such as species from either table to plot group mean spectra with ±1 SD, inspect a centered-spectrum PCA biplot and wavelength-loading table, rank bands by one-way ANOVA F score, and estimate group classification with sample-level cross-validated PLS-DA. Clear all numeric responses to run the categorical comparison by itself. PCA is unsupervised; PLS-DA accuracy is exploratory and sample-level splits can overstate performance when related replicates occur across folds. Group comparison results can be downloaded as a ZIP with group spectra, scores, confusion counts, and band F scores.
 
 The results view includes the mean spectrum, response-specific metrics, observed-versus-predicted plot, PLS loadings, optional VIP summary and spectral band–trait correlation matrix, and an optional observed/predicted heatmap. The correlation matrix is exploratory: nominal p-values are unadjusted for multiple comparisons. VIP and loadings help inspect model associations; they do not by themselves identify causal chemistry.
 
@@ -57,7 +57,6 @@ The results view includes the mean spectrum, response-specific metrics, observed
 | Page | What it does | Availability |
 | --- | --- | --- |
 | [Guided examples](examples.html) | Practice with compact AraDiv trait/spectra tables, Norway PFTC6 and Griffith reference spectra, and sample airborne/spaceborne scenes. The data guide identifies which files work in each workflow. | Browser and local |
-| [Scene explorer](scene-explorer.html) | Inspect supported cube metadata, wavelength coverage, false-color previews, and pixel spectra. | Browser preview; local is recommended for full-resolution scenes |
 | [Reference comparison](compare.html) | Compare a batch of unknown spectra with labeled references using PLSR classification or an ACE-like diagonal-covariance score. | Browser |
 | [TRY trait lookup](try.html) | Search a user-provided, authorized TRY extract by species and prepare a mean/median species-level response CSV aligned to spectral rows. | Browser; TRY data are not fetched from the restricted database |
 | [Local trait prediction](trait-prediction.html) | Fit or use the GreenHyperSpectra reference calibration, estimate traits from wavelength-labeled spectra, and prepare a mapping model. | Local only |
@@ -70,7 +69,7 @@ Custom scripts run as normal Python processes under the user’s account; they a
 
 ## Geospatial data: formats and limits
 
-The browser Scene Explorer supports documented layouts and previews, including selected EMIT/NEON HDF5 or NetCDF structures and multiband GeoTIFF. It is not a general reader for arbitrary HDF5, ENVI headers, every vendor format, or very large cubes. Browser HDF5/NetCDF reading is limited by browser memory and the reader’s documented size limits; use Spectrology Local for full scenes.
+Hyperspectral scene inspection and mapping use Spectrology Local. Browser-based scene previews have been removed because their format and size limits made them unreliable for practical scene work.
 
 The local Rasterio workflow reads supported GDAL subdatasets in spatial windows and can map a full-size source without first shrinking it. It supports compatible georeferenced HDF5/NetCDF image datasets and multiband GeoTIFF, including a metadata fallback for Tanager orthorectified HDF-EOS5 products. A usable CRS and affine transform are generally required. Raw swaths with only GCP/RPC/geolocation arrays, unsupported sensor layouts, or multi-file ENVI scenes may need sensor-specific orthorectification or conversion first.
 
@@ -88,7 +87,7 @@ The in-house `prepare_hdf5.py` helper can inspect, crop, or optionally resample 
 ## Project structure
 
 ```text
-index.html, examples.html, scene-explorer.html   Browser workbench and practice pages
+index.html, examples.html                         Browser workbench and practice pages
 mapping.html, trait-prediction.html              Local PLSR mapping workflows
 processing.html, ace-mapping.html                Local processing and ACE classification
 compare.html, try.html                            Reference comparison and TRY extract helper

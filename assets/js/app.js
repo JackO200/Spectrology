@@ -1474,7 +1474,7 @@ json.dumps(result, allow_nan=False)
   }
 
   // GeoTIFF reader, metadata parsing, and spectral-axis conversion are shared with
-  // the standalone scene explorer via assets/js/geotiff-utils.js.
+  // the browser GeoTIFF mapper via assets/js/geotiff-utils.js.
   function rasterBandAlignment(r,metadata){
     const bands=metadata.bands;if(r.metadataPredictors?.length)return {ok:false,message:'This calibration uses additional non-spectral predictors. To map this image, fit a spectral-only model because the GeoTIFF does not contain those field-level covariates.'};
     if(metadata.wavelengths&&['nm','um','cm1'].includes(r.xAxis.unit)){
@@ -1557,9 +1557,11 @@ json.dumps(result, allow_nan=False)
     let psvg='<svg viewBox="0 0 '+pw+' '+ph+'" role="img" aria-label="PCA biplot of sample scores and wavelength loadings for '+esc(a.column)+'"><defs><marker id="pcaLoadingArrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 7 3.5 0 7Z" fill="#405448"/></marker></defs><line x1="'+q.l+'" y1="'+(ph-q.b)+'" x2="'+(pw-q.r)+'" y2="'+(ph-q.b)+'" stroke="#68786e"/><line x1="'+q.l+'" y1="'+q.t+'" x2="'+q.l+'" y2="'+(ph-q.b)+'" stroke="#68786e"/>';
     a.scores.forEach((score,i)=>{const g=a.classes.indexOf(a.sampleLabels[i]);psvg+='<circle cx="'+px(score[0])+'" cy="'+py(score[1])+'" r="4" fill="'+palette[g%palette.length]+'" fill-opacity=".76"><title>'+esc(a.sampleIds[i])+' · '+esc(a.sampleLabels[i])+'</title></circle>';});
     const loadings=(a.loadings||[]).map((v,i)=>({i,x:v[0]||0,y:v[1]||0,magnitude:Math.hypot(v[0]||0,v[1]||0)})).sort((u,v)=>v.magnitude-u.magnitude).slice(0,10),maxLX=Math.max(...loadings.map(v=>Math.abs(v.x)),1e-12),maxLY=Math.max(...loadings.map(v=>Math.abs(v.y)),1e-12),arrowScale=Math.min(xspan*.24/maxLX,yspan*.24/maxLY);
-    loadings.forEach(({i,x,y})=>{const x1=px(0),y1=py(0),x2=px(x*arrowScale),y2=py(y*arrowScale),label=String(r.xCols[i]);psvg+='<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="#405448" stroke-width="1.2" marker-end="url(#pcaLoadingArrow)"/><text x="'+(x2+4)+'" y="'+(y2-4)+'" font-size="9" fill="#405448"><title>'+esc(label)+' loading PC1 '+fmt(x,3)+' · PC2 '+fmt(y,3)+'</title>'+esc(label)+'</text>';});
+    loadings.forEach(({i,x,y})=>{const x1=px(0),y1=py(0),x2=px(x*arrowScale),y2=py(y*arrowScale),label=String(r.xCols[i]);psvg+='<line class="pca-loading-vector" x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="#405448" stroke-width="1.2" marker-end="url(#pcaLoadingArrow)"/><text class="pca-loading-label" x="'+(x2+4)+'" y="'+(y2-4)+'" font-size="9" fill="#405448"><title>'+esc(label)+' loading PC1 '+fmt(x,3)+' · PC2 '+fmt(y,3)+'</title>'+esc(label)+'</text>';});
     psvg+='<text x="'+((q.l+pw-q.r)/2)+'" y="'+(ph-10)+'" text-anchor="middle" font-size="10" fill="#58695c">PC1 · '+fmt((a.explainedVariance[0]||0)*100,1)+'%</text><text transform="translate(14 '+((q.t+ph-q.b)/2)+') rotate(-90)" text-anchor="middle" font-size="10" fill="#58695c">PC2 · '+fmt((a.explainedVariance[1]||0)*100,1)+'%</text>';
     psvg+='</svg>';$('#groupPcaPlot').innerHTML=psvg;
+    const loadingRows=(a.loadings||[]).map((loading,index)=>({band:r.xCols[index],pc1:loading[0]||0,pc2:loading[1]||0,magnitude:Math.hypot(loading[0]||0,loading[1]||0)})).sort((left,right)=>right.magnitude-left.magnitude);
+    $('#pcaLoadingTable').innerHTML='<table class="group-stats-table"><thead><tr><th>Band</th><th>PC1 loading</th><th>PC2 loading</th><th>Combined magnitude</th></tr></thead><tbody>'+loadingRows.map(row=>'<tr><th>'+esc(row.band)+'</th><td>'+fmt(row.pc1,4)+'</td><td>'+fmt(row.pc2,4)+'</td><td>'+fmt(row.magnitude,4)+'</td></tr>').join('')+'</tbody></table>';
     const accuracy=a.plsdaAccuracy==null?'PLS-DA cross-validation unavailable · at least two samples per group and six total are needed.':'PLS-DA sample-level '+a.plsdaFolds+'-fold cross-validated accuracy: <b>'+fmt(a.plsdaAccuracy*100,1)+'%</b> ('+Math.round(a.plsdaAccuracy*a.sampleCount)+'/'+a.sampleCount+' correct).';
     $('#plsdaSummary').innerHTML='<h4>Supervised group separation</h4><p>'+accuracy+'</p>'+(a.plsdaAccuracy==null?'':'<p>Confusion counts, rows = observed and columns = predicted:</p><div class="group-table-scroll"><table class="group-stats-table"><thead><tr><th>Observed / predicted</th>'+a.classes.map(name=>'<th>'+esc(name)+'</th>').join('')+'</tr></thead><tbody>'+a.classes.map((name,i)=>'<tr><th>'+esc(name)+'</th>'+a.confusion[i].map(value=>'<td>'+value+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>');
     const ranked=a.bandIndexes.map((index,i)=>({index:index,f:a.bandF[i]}));$('#bandAnova').innerHTML='<h4>Between-group spectral differences</h4><p>Highest one-way ANOVA F scores by band</p><div class="group-table-scroll"><table class="group-stats-table"><thead><tr><th>Band</th><th>'+esc(axisUnitLabel(r.xAxis.unit))+'</th><th>F score</th></tr></thead><tbody>'+ranked.map(item=>'<tr><th>'+esc(r.xCols[item.index])+'</th><td>'+fmtCompact(r.xAxis.values[item.index])+'</td><td>'+fmt(item.f,2)+'</td></tr>').join('')+'</tbody></table></div>';
@@ -1849,6 +1851,16 @@ fig.savefig('pls_loadings.png', dpi=300, bbox_inches='tight')
     carousel.addEventListener('mouseenter',()=>{paused=true;stop();});carousel.addEventListener('mouseleave',()=>{paused=false;start();});carousel.addEventListener('focusin',()=>{paused=true;stop();});carousel.addEventListener('focusout',()=>{setTimeout(()=>{paused=carousel.matches(':hover')||carousel.contains(document.activeElement);start();},80);});
     label();start();
   }
+  function initHelpPopouts(){
+    document.querySelectorAll('#workflow .field-hint').forEach((hint,index)=>{
+      if(hint.closest('.help-popout'))return;
+      const details=document.createElement('details');details.className='help-popout';
+      const summary=document.createElement('summary');summary.textContent='Help';
+      details.addEventListener('toggle',()=>{summary.textContent=details.open?'Hide help':'Help';});
+      hint.parentNode.insertBefore(details,hint);details.append(summary,hint);
+    });
+  }
+  initHelpPopouts();
   // Hero artwork: render the supplied four-scene ASCII landscape animation on a canvas.
   function initAsciiLandscapes(){
     const c=document.getElementById('asciiLandscape');if(!c)return;const ctx=c.getContext('2d'),W=150,H=49,cw=6,ch=10;
