@@ -15,16 +15,16 @@ The **Local tools · Rasterio** status link and links to local-only pages appear
 
 1. Upload a spectral table (`X`) and a traits or reference table (`Y`). Tables need one header row, one row per sample, numeric signal/response columns, and a shared sample ID.
 2. Select the response traits, optional non-spectral predictors from `X`, preprocessing, validation design, and grouping column where appropriate.
-3. Run PLSR. Canopy aligns rows by ID, excludes rows missing required values, selects the component count by cross-validation, and reports metrics, observed-versus-predicted plots, loadings, and optional VIP/correlation/heatmap summaries.
+3. Run PLSR. Canopy aligns rows by ID, excludes rows missing required values, selects the component count in inner folds, and reports metrics from nested outer folds, observed-versus-predicted plots, loadings, and optional VIP/correlation/heatmap summaries.
 4. Export the run record, predictions, figures, and tables from the results page.
 
 ### Inputs and modeling notes
 
 - CSV, TSV, and delimited TXT files are supported. Spectral column headers can use wavelength, wavenumber, or named band labels; set axis units when they cannot be inferred.
-- Blank or duplicate IDs prevent reliable alignment. Missing values in required model fields are excluded and counted in the run record.
+- Blank or duplicate IDs prevent reliable alignment. Rows are excluded only when an ID, selected response, selected predictor, or selected grouping value required by the run is missing; missing values in unused columns do not discard otherwise usable rows. Exclusions are counted in the run record.
 - Additional sample-level fields such as species, site, or treatment can be selected as predictors. Categorical fields are one-hot encoded. These variables are not available for raster mapping.
-- Repeated k-fold and leave-one-out validation are available. A grouping column keeps observations from the same site, plot, campaign, or other group together in folds.
-- Component selection and reported cross-validation scores use the same resampling design. For confirmatory estimates, use nested validation or an independent test set that matches the intended transfer task.
+- Repeated k-fold and leave-one-out outer validation are available, with inner folds selecting the component count. A grouping column keeps observations from the same site, plot, campaign, or other group together in both layers. The app reports predictive R² (1 − SSE/SST), Pearson r separately, and RMSE/bias in original response units. Shared multi-response fits standardize responses by default; the setting is recorded and can be changed.
+- Reported performance comes from nested validation; component-selection diagnostics from the full dataset are separate and should not be interpreted as independent performance. Nested validation estimates performance within the supplied sampling design. Independent external samples remain necessary to assess transfer to a new sensor, site, season, or species.
 
 ### Sequential batches
 
@@ -36,7 +36,7 @@ Use the local launcher for geospatial workflows. **In-house processing** inspect
 
 For trait mapping, first run a spectral-only PLSR calibration. Choose **Export local mapping inputs (.zip)** to save the model, spectral band catalog, matched calibration matrix, and run manifest. On the **Full-resolution mapping** page in local mode, select the exported model and a compatible, georeferenced scene. Choose one or more response traits; Canopy predicts them together in one streamed scene pass and writes one multiband, native-grid GeoTIFF with a band for each trait. The inspector can switch between trait layers, show a display-only false-color preview of the original scene, and inspect or export pixel/ROI spectra and map metadata.
 
-The **Local Trait Prediction** page can fit one reference PLSR model from the labeled GreenHyperSpectra CSV, predict a user's wavelength-labeled spectra, or prepare a model for the Tanager-1 wavelength profile. It uses five-fold source-grouped validation and can export a mapping JSON for the local raster mapper. GreenHyperSpectra is not bundled; users download and load its labeled table under the dataset's CC BY-NC 4.0 terms. Its cross-source validation does not establish accuracy for a new sensor or site.
+The **Local Trait Prediction** page can fit one reference PLSR model from the labeled GreenHyperSpectra CSV, predict a user's wavelength-labeled spectra, or prepare a model for the Tanager-1 wavelength profile. It uses nested source-grouped validation (inner component selection within outer held-out datasets) and can export a mapping JSON for the local raster mapper. GreenHyperSpectra is not bundled; users download and load its labeled table under the dataset's CC BY-NC 4.0 terms. Its cross-source validation does not establish accuracy for a new sensor or site.
 
 Scene support depends on the GDAL-readable layout and georeferencing in the file. Review wavelengths or band order, units, scale/offset, masks, and calibration domain before mapping. Scenes without a usable CRS/affine transform or supported image subdataset may need sensor-specific preparation first. When wavelength ranges overlap only partially, raw or mean-centered models can opt into shared-range mapping: Canopy interpolates within sensor coverage, omits calibration wavelengths outside that range, and records the reduced spectral support. Validate these predictions against independent field data; SNV/vector models require a calibration covering the full range. The map uses the final full-data fit and does not estimate per-pixel uncertainty or establish transferability.
 
@@ -45,12 +45,13 @@ Scene support depends on the GDAL-readable layout and georeferencing in the file
 - [`examples.html`](examples.html) provides guided practice using the AraDiv Arabidopsis spectra/traits dataset, in-browser PFTC6 Norway and Griffith spectral classification demos, compact NEON/EMIT scene examples, and local trait/raster workflows. **Download all workflow data** starts six separate downloads: the compact sample ZIP, GreenHyperSpectra reference, three Norway source tables, and a public Tanager orthorectified scene (about 1.1 GB total). The data guide identifies which workflows each input supports in browser and Canopy Local. The 6.67 GB Dryad archive is excluded; user-provided inputs remain separate.
 - [`custom-analysis/README.md`](custom-analysis/README.md) documents the custom-analysis handoff and integration contract. Canopy does not execute arbitrary user scripts in the browser.
 - The landing page’s **Need data?** section links to [NASA Earthdata Search](https://search.earthdata.nasa.gov/search) and Planet’s [Tanager-1 STAC catalog](https://www.planet.com/data/stac/browser/tanager-core-imagery/catalog.json).
-- TRY trait records are user-supplied. Follow TRY’s access terms and preserve the source, units, and provenance of any reference values.
+- TRY trait records are user-supplied. The separate `try.html` page reads a user-provided extract locally, builds a species-level mean or median response CSV, and does not connect to restricted TRY records. Follow TRY access terms and preserve source, units, and provenance.
 
 ## Repository layout
 
 ```text
 index.html                                  Browser PLSR workbench markup
+try.html, try-lookup.js                      Standalone TRY species-proxy lookup and response CSV export
 app.js                                       Embedded PLSR engine, inputs, plots, and exports
 styles.css, theme.js                         Shared visual system, dark mode, and runtime links
 Canopy.command, Canopy.bat                 macOS and Windows local launchers

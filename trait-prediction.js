@@ -24,10 +24,17 @@
   ];
   function buildTraitOptions() {
     ui.traitOptions.replaceChildren();
+    if (!referenceUpload) {
+      const note = document.createElement('span'); note.className = 'response-empty';
+      note.textContent = 'Upload the labeled GreenHyperSpectra trait reference to load available response variables.';
+      ui.traitOptions.append(note); ui.selectAllTraits.disabled = true; ui.clearTraits.disabled = true;
+      return;
+    }
+    ui.selectAllTraits.disabled = false; ui.clearTraits.disabled = false;
     traits.forEach(([key, labelText, unit], index) => {
       const label = document.createElement('label'), input = document.createElement('input'), text = document.createElement('span');
       label.className = `trait-model-option${index === 0 ? ' is-selected' : ''}`;
-      input.type = 'checkbox'; input.value = key; input.checked = index === 0; input.disabled = true;
+      input.type = 'checkbox'; input.value = key; input.checked = index === 0; input.disabled = false;
       text.textContent = `${labelText} (${unit})`;
       input.addEventListener('change', () => { label.classList.toggle('is-selected', input.checked); ready(); });
       label.append(input, text); ui.traitOptions.append(label);
@@ -83,10 +90,11 @@
       setStatus(status, `Uploading ${file.name} · ${formatBytes(file.size)}…`);
       const uploaded = await upload(file, status);
       if (role === 'reference') referenceUpload = uploaded; else unknownUpload = uploaded;
+      if (role === 'reference') buildTraitOptions();
       setStatus(status, `${uploaded.filename} · ${formatBytes(uploaded.bytes)} · stored temporarily on this computer`, 'success');
       setStatus(ui.service, 'Both tables are ready for local processing.', 'success');
     } catch (error) {
-      if (role === 'reference') referenceUpload = null; else unknownUpload = null;
+      if (role === 'reference') { referenceUpload = null; buildTraitOptions(); } else unknownUpload = null;
       setStatus(status, error.message, 'error');
       setStatus(ui.service, error.message, 'error');
     }
@@ -97,9 +105,9 @@
     const items = [];
     for (const trait of result.traits) {
       const metric = result.trait_metrics[trait.key];
-      const r2 = Number.isFinite(metric.grouped_cv_r2) ? metric.grouped_cv_r2.toFixed(3) : 'Not defined';
-      items.push([`${trait.label} · grouped CV R² (unitless)`, r2]);
-      items.push([`${trait.label} · grouped CV RMSE`, `${metric.grouped_cv_rmse.toPrecision(4)} ${trait.unit}`]);
+      const r2 = Number.isFinite(metric.nested_grouped_cv_r2) ? metric.nested_grouped_cv_r2.toFixed(3) : 'Not defined';
+      items.push([`${trait.label} · nested grouped CV predictive R² (unitless)`, r2]);
+      items.push([`${trait.label} · nested grouped CV RMSE`, `${metric.nested_grouped_cv_rmse.toPrecision(4)} ${trait.unit}`]);
     }
     items.push(['Reference samples', result.metrics.training_rows.toLocaleString()]);
     items.push(['Held-out data sources', result.metrics.group_count.toLocaleString()]);
@@ -120,7 +128,7 @@
   async function run() {
     ui.run.disabled = true; ui.results.hidden = true; ui.progress.hidden = false;
     ui.progressBar.style.width = '12%';
-    ui.progressText.textContent = 'Training source-grouped PLSR folds locally; larger reference tables can take a few minutes.';
+    ui.progressText.textContent = 'Running nested source-grouped validation locally; larger reference tables can take a few minutes.';
     setStatus(ui.service, 'Fitting and validating the reference model on this computer…');
     try {
       const response = await fetch('/api/trait-prediction/run', {
@@ -165,8 +173,7 @@
       ui.engine.textContent = 'LOCAL ENGINE READY';
       ui.engine.classList.add('is-ready');
       ui.service.textContent = `Canopy Local ${health.version} is ready. The labeled reference (about 174 MB) and your spectra are processed on this computer.`;
-      ui.reference.disabled = false; ui.unknown.disabled = false; ui.selectAllTraits.disabled = false; ui.clearTraits.disabled = false;
-      ui.traitOptions.querySelectorAll('input').forEach(input => { input.disabled = false; });
+      ui.reference.disabled = false; ui.unknown.disabled = false;
       ui.preprocessing.disabled = false; ui.profile.disabled = false;
     } catch (error) {
       ui.engine.textContent = 'LOCAL ENGINE REQUIRED';

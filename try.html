@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f4f4ed">
+  <meta name="description" content="Prepare species-level trait proxy tables from an authorized TRY plant trait extract.">
+  <title>TRY trait lookup · Canopy</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="secondary-page">
+<div class="app-shell">
+  <aside class="sidebar">
+    <a class="brand" href="index.html#top"><span class="brand-mark">c</span><span>canopy<span class="brand-dot">.</span></span></a>
+    <div class="workspace-label">WORKSPACE</div>
+    <nav class="side-nav" aria-label="Canopy pages">
+      <a class="nav-item" href="index.html#workflow">Analysis workflow</a>
+      <a class="nav-item" href="examples.html">Guided examples</a>
+      <a class="nav-item active" href="try.html">TRY trait lookup</a>
+      <a class="nav-item" href="processing.html">In-house processing</a>
+      <a class="nav-item" href="trait-prediction.html">Trait prediction · fit model</a>
+      <a class="nav-item" href="mapping.html">Full-resolution mapping</a>
+      <a class="nav-item" href="compare.html">Reference comparison</a>
+    </nav>
+    <div class="sidebar-bottom"><div class="field-note"><div class="note-top"><span class="tiny-leaf">✳</span> DATA NOTE</div><p>TRY values summarize measured traits for species; they are proxies when joined to individual spectra.</p><a target="_blank" rel="noreferrer" href="https://www.try-db.org/de/de.php">Open TRY ↗</a></div><div class="sidebar-meta"><span class="status-dot"></span> Browser-based · files stay on this device</div></div>
+  </aside>
+  <main id="top" class="main-content">
+    <header class="topbar"><div class="breadcrumb">SPECTRAL ECOLOGY <span>/</span> TRY TRAIT LOOKUP</div><div class="top-actions"><a class="outline-btn" href="index.html#workflow">Open PLSR workbench ↗</a><button class="theme-toggle" id="themeToggle" type="button" aria-pressed="false">◐ Dark mode</button></div></header>
+    <section class="hero mapping-hero"><div class="hero-copy"><div class="eyebrow"><span class="eyebrow-line"></span> SPECIES · TRAITS · RESPONSE TABLE</div><h1>Look up a trait<br><em>for your species.</em></h1><p class="hero-sub">Search an authorized TRY data extract, calculate a species-level summary, and export a response table aligned to your spectral samples. Upload that CSV as Y in the main workbench.</p><div class="hero-tags"><span>◎ LOCAL FILES</span><span>◈ TRY DATA EXTRACT</span><span>↗ RESPONSE CSV</span></div></div><div class="mapping-hero-card"><span class="settings-kicker">SPECTRA + SPECIES + TRY</span><b>Your spectral table</b><i>+</i><b>Species-keyed trait summary</b><i>→</i><b>Aligned response CSV</b><p>Canopy does not connect to or download restricted TRY records. Supply an extract you are authorized to use.</p></div></section>
+    <section class="processing-section">
+      <div class="section-heading"><div><div class="step-kicker"><span>01</span> SPECTRA · TRY EXTRACT</div><h2>Prepare a species-level response</h2></div><span class="mini-label">NO SERVER UPLOAD</span></div>
+      <p class="processing-lead">Choose the spectral table containing a species name or TRY species ID, then load a TRY tab-delimited export. Canopy indexes accepted species names or IDs, displays available numeric traits and units, and exports the selected mean or median for every matching spectral row.</p>
+      <div class="mapping-input-grid">
+        <label class="mapping-file-card"><span class="chart-index">PREDICTOR TABLE CONTEXT</span><b>Spectral CSV / TSV / TXT</b><input id="trySpectraFile" type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain"><small id="trySpectraInfo">Required to align trait values to sample IDs and species.</small></label>
+        <label class="mapping-file-card"><span class="chart-index">AUTHORIZED TRY EXPORT</span><b>TRY tab-delimited file</b><input id="tryDataFile" type="file" accept=".txt,.tsv,.csv,text/plain,text/tab-separated-values,text/csv"><small>Use a downloaded release or filtered extract. Canopy supports files up to 50 MB in this browser page.</small></label>
+      </div>
+      <div id="tryDataStatus" class="mapping-service-banner" role="status" aria-live="polite">Load both files to begin. Data remain on this device.</div>
+      <div class="mapping-options-grid">
+        <label>Sample ID column<select id="tryIdColumn" disabled></select></label>
+        <label>Species column or species ID<select id="trySpeciesColumn" disabled></select></label>
+        <label>Species to inspect<input id="trySpeciesQuery" type="search" list="trySpeciesSuggestions" placeholder="e.g. Betula nana" autocomplete="off" disabled><datalist id="trySpeciesSuggestions"></datalist></label>
+        <label>Trait and reported unit<select id="tryTraitSelect" disabled><option value="">Search a species first</option></select></label>
+        <label>Species summary<select id="trySummary" disabled><option value="median">Median</option><option value="mean">Mean</option></select></label>
+      </div>
+      <div id="trySpeciesResults" class="try-species-results" aria-live="polite">Load a TRY extract and enter a scientific name to inspect numeric records.</div>
+      <div class="local-job-actions"><button id="tryExport" class="primary-btn" type="button" disabled>↓ Download aligned response CSV</button><span id="tryApplyStatus" role="status" aria-live="polite">Upload spectral and TRY tables, then select the matching species column, species, and trait.</span></div>
+      <div class="practice-note"><b>Interpretation and citation:</b> the output is a species-level mean or median, not a measurement from each scanned individual. Confirm taxonomy, trait definitions, units, protocols, uncertainty, and data-use terms. Keep TRY source references with your project record. When repeated spectra share species-level response values, use species as the grouping column in PLSR validation. The generated response CSV includes the sample ID and species column so it can be matched to X.</div>
+      <div class="practice-actions"><a class="outline-btn" target="_blank" rel="noreferrer" href="https://www.try-db.org/de/de.php">TRY Data Explorer ↗</a><a class="outline-btn" target="_blank" rel="noreferrer" href="https://www.try-db.org/TryWeb/Prop0.php">Request data from TRY ↗</a><a class="outline-btn" href="index.html#workflow">Continue to the PLSR workbench ↗</a></div>
+    </section>
+    <footer class="footer"><span>CANOPY · TRY TRAIT LOOKUP</span><span>Species-level proxy workflow</span><a href="#top">Back to top ↑</a></footer>
+  </main>
+</div>
+<script src="theme.js"></script><script src="try-lookup.js"></script>
+</body>
+</html>

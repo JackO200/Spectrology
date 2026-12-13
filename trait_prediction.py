@@ -339,6 +339,51 @@ def fit_predict_multi(reference_path: Path, unknown_path: Path | None, traits: l
             predicted = (val_x - x_mean) @ coefficient + y_mean
             for trait_index in range(len(selected_traits)):
                 errors[component_index][trait_index].extend((predicted[:, trait_index] - val_y[:, trait_index]).tolist())
+    # Estimate transfer performance with an outer source-group holdout. Each
+    # outer training split gets its own inner grouped CV for component selection;
+    # the outer source groups never participate in that selection.
+    unique_source_count = len(np.unique(groups))
+    if unique_source_count < 3:
+        raise ValueError("Nested source-group validation needs at least three distinct data sources.")
+    nested_errors = [[] for _ in selected_traits]
+    for outer_validation in validation_folds:
+        outer_mask = np.ones(len(y), dtype=bool)
+        outer_mask[outer_validation] = False
+        outer_x, outer_y, outer_groups = x[outer_mask], y[outer_mask], groups[outer_mask]
+        inner_folds = _folds(outer_groups, 5)
+        inner_errors = [[[] for _ in selected_traits] for _ in range(max_components)]
+        for inner_validation in inner_folds:
+            inner_train_mask = np.ones(len(outer_y), dtype=bool)
+            inner_train_mask[inner_validation] = False
+            train_x, train_y = outer_x[inner_train_mask], outer_y[inner_train_mask]
+            val_x, val_y = outer_x[inner_validation], outer_y[inner_validation]
+            x_mean, y_mean, coefficients = _fit_pls_multi(train_x, train_y, max_components)
+            for component_index, inner_coefficient in enumerate(coefficients):
+                inner_predicted = (val_x - x_mean) @ inner_coefficient + y_mean
+                for trait_index in range(len(selected_traits)):
+                    inner_errors[component_index][trait_index].extend(
+                        (inner_predicted[:, trait_index] - val_y[:, trait_index]).tolist()
+                    )
+        outer_scales = outer_y.std(axis=0, ddof=1)
+        outer_scales[~np.isfinite(outer_scales) | (outer_scales < 1e-12)] = 1.0
+        inner_losses = []
+        for component_errors in inner_errors:
+            response_rmse = [
+                float(np.sqrt(np.mean(np.square(component_errors[index])))) if component_errors[index] else float("inf")
+                for index in range(len(selected_traits))
+            ]
+            inner_losses.append(float(np.mean(np.asarray(response_rmse) / outer_scales)) if np.isfinite(response_rmse).all() else float("inf"))
+        if not any(math.isfinite(value) for value in inner_losses):
+            raise ValueError("An outer source-group split did not produce a valid inner PLSR fit.")
+        outer_components = int(np.argmin(inner_losses))
+        x_mean, y_mean, outer_coefficients = _fit_pls_multi(outer_x, outer_y, outer_components + 1)
+        if len(outer_coefficients) <= outer_components:
+            raise ValueError("A nested outer training split did not support its selected component count.")
+        outer_predicted = (x[outer_validation] - x_mean) @ outer_coefficients[outer_components] + y_mean
+        for trait_index in range(len(selected_traits)):
+            nested_errors[trait_index].extend(
+                (outer_predicted[:, trait_index] - y[outer_validation, trait_index]).tolist()
+            )
     response_scales = y.std(axis=0, ddof=1)
     response_scales[response_scales < 1e-12] = 1.0
     component_rmse = []
@@ -357,17 +402,18 @@ def fit_predict_multi(reference_path: Path, unknown_path: Path | None, traits: l
     predicted = (unknown_x - final_x_mean) @ coefficient + final_y_mean
     trait_metrics = {}
     for index, trait in enumerate(selected_traits):
-        selected_errors = np.asarray(errors[best_components - 1][index], dtype=np.float64)
+        selected_errors = np.asarray(nested_errors[index], dtype=np.float64)
         denominator = float(np.sum((y[:, index] - np.mean(y[:, index])) ** 2))
         trait_metrics[trait] = {
-            "grouped_cv_rmse": float(np.sqrt(np.mean(selected_errors ** 2))),
-            "grouped_cv_r2": float(1 - (selected_errors @ selected_errors) / denominator) if denominator > 0 else None,
+            "nested_grouped_cv_rmse": float(np.sqrt(np.mean(selected_errors ** 2))),
+            "nested_grouped_cv_r2": float(1 - (selected_errors @ selected_errors) / denominator) if denominator > 0 else None,
             "unit": TRAITS[trait]["unit"],
         }
     metrics = {
         "training_rows": int(len(y)), "group_count": int(len(np.unique(groups))),
         "components": best_components,
         "selection_metric": "mean response-standardized RMSE across selected traits",
+        "performance_estimate": "nested source-group CV; outer data sources held out from inner component selection",
     }
     response_units = {trait: TRAITS[trait]["unit"] for trait in selected_traits}
     model = {

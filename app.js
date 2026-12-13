@@ -174,17 +174,16 @@ def _predict(model: dict[str, Any], x: np.ndarray, components: int) -> np.ndarra
 
 
 def _metric(observed: np.ndarray, predicted: np.ndarray) -> dict[str, float | None]:
-    """Report squared Pearson correlation, RMSE, bias, and response range."""
-    obs_sd = float(np.sum((observed - observed.mean()) ** 2))
-    pred_sd = float(np.sum((predicted - predicted.mean()) ** 2))
-    if obs_sd and pred_sd:
-        correlation = float(np.sum((observed - observed.mean()) * (predicted - predicted.mean())))
-        r_squared: float | None = (correlation / math.sqrt(obs_sd * pred_sd)) ** 2
-    else:
-        r_squared = None
+    """Report predictive R², Pearson r, RMSE, bias, and response range."""
+    obs_ss = float(np.sum((observed - observed.mean()) ** 2))
+    pred_ss = float(np.sum((predicted - predicted.mean()) ** 2))
+    correlation = float(np.sum((observed - observed.mean()) * (predicted - predicted.mean())))
+    r: float | None = correlation / math.sqrt(obs_ss * pred_ss) if obs_ss and pred_ss else None
+    r_squared: float | None = 1.0 - float(np.sum((observed - predicted) ** 2)) / obs_ss if obs_ss else None
     errors = predicted - observed
     return {
         "r2": r_squared,
+        "correlation": r,
         "rmse": float(np.sqrt(np.mean(errors ** 2))),
         "bias": float(np.mean(errors)),
         "range": float(np.max(observed) - np.min(observed)),
@@ -327,6 +326,20 @@ def _scale_metadata_with_training(
     )
 
 
+def _scale_response_with_training(
+    train: np.ndarray, test: np.ndarray, enabled: bool
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Standardize Y using training rows only and return its inverse transform."""
+    if not enabled:
+        center = np.zeros(train.shape[1], dtype=float)
+        scale = np.ones(train.shape[1], dtype=float)
+    else:
+        center = train.mean(axis=0)
+        scale = train.std(axis=0, ddof=1) if len(train) > 1 else np.ones(train.shape[1])
+        scale[~np.isfinite(scale) | (scale < 1e-12)] = 1.0
+    return (train - center) / scale, (test - center) / scale, center, scale
+
+
 def _vip(model: dict[str, Any], response_index: int, predictor_count: int) -> list[float]:
     """Calculate response-specific Wold-style VIP scores (same formula as R script)."""
     if not model["components"]:
@@ -422,7 +435,9 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
             {"omitted": True, "cells": int(cell_count), "maximum_cells": 50_000}
             if cell_count > 50_000 else _correlation_matrix(x_raw, y)
         )
-    spectral_x = _preprocess(x_raw, payload["preprocess"])
+    # Mean centering is learned inside each training fold; row-wise SNV/vector
+    # transforms can be applied independently before folds are constructed.
+    spectral_x = x_raw.copy() if payload["preprocess"] == "center" else _preprocess(x_raw, payload["preprocess"])
     x = np.column_stack((spectral_x, metadata_raw)) if metadata_raw.shape[1] else spectral_x
 
     sample_count, predictor_count = x.shape
@@ -430,9 +445,10 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     predictor_labels = [*x_columns, *metadata_labels]
     group_values = [str(row[group_column]).strip() for row in y_rows] if group_column else [""] * sample_count
     unique_groups = set(group_values) if group_column else set()
-    if group_column and len(unique_groups) < 2:
-        raise ValueError("Grouped validation needs at least two distinct groups.")
+    if group_column and len(unique_groups) < 3:
+        raise ValueError("Nested grouped validation needs at least three distinct groups so an outer test group and inner training/validation groups can be formed.")
     validation = payload["validation"]
+    response_standardize = bool(payload.get("response_standardize", True))
     fold_count = sample_count if validation == "loo" and not group_column else (
         len(unique_groups) if validation == "loo" else min(int(payload["folds"]), len(unique_groups) if group_column else sample_count)
     )
@@ -443,11 +459,13 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     if max_components < 1:
         raise ValueError("Too few samples or spectral bands for the requested model.")
 
+    # Inner repeated CV chooses the final component count on the complete table.
+    # Its predictions are retained for the component diagnostic, not reported as
+    # an unbiased performance estimate.
     prediction_sums = np.zeros((max_components, sample_count, len(y_columns)), dtype=float)
     prediction_counts = np.zeros((max_components, sample_count), dtype=float)
     randomizer = random.Random(int(payload["seed"]))
     total_folds = repeats * fold_count
-    completed_folds = 0
 
     for _repeat in range(repeats):
         folds = _folds_for_run(sample_count, group_values, group_column, fold_count, randomizer)
@@ -462,32 +480,93 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
                 means = x_train.mean(axis=0)
                 x_train = x_train - means
                 x_test = x_test - means
-            model = _fit_nipals(x_train, y_train, max_components)
+            y_train_scaled, _, y_center, y_scale = _scale_response_with_training(y_train, y[held_indices], response_standardize)
+            model = _fit_nipals(x_train, y_train_scaled, max_components)
             for component_count in range(1, max_components + 1):
-                prediction = _predict(model, x_test, component_count)
+                prediction = _predict(model, x_test, component_count) * y_scale + y_center
                 prediction_sums[component_count - 1, held_indices, :] += prediction
                 prediction_counts[component_count - 1, held_indices] += 1
-            completed_folds += 1
-            if progress_callback:
-                progress_callback(completed_folds, total_folds)
 
     cv_predictions = prediction_sums / np.maximum(1, prediction_counts[:, :, None])
     score_by_response = [
         [_metric(y[:, response], prediction[:, response]) for prediction in cv_predictions]
         for response in range(len(y_columns))
     ]
-    average_rmse = [
-        float(np.mean([score_by_response[response][component]["rmse"] for response in range(len(y_columns))]))
-        for component in range(max_components)
-    ]
+    response_scales = y.std(axis=0, ddof=1)
+    response_scales[~np.isfinite(response_scales) | (response_scales < 1e-12)] = 1.0
+    average_rmse = [float(np.mean([
+        score_by_response[response][component]["rmse"] / response_scales[response]
+        for response in range(len(y_columns))
+    ])) for component in range(max_components)]
     best_component_index = int(np.argmin(average_rmse))
     best_components = best_component_index + 1
-    best_predictions = cv_predictions[best_component_index]
+
+    # Outer folds provide held-out predictions. For each outer training set,
+    # inner CV selects its component count; no outer-held sample contributes to
+    # that choice. Group IDs stay intact in both resampling layers.
+    outer_sum = np.zeros((sample_count, len(y_columns)), dtype=float)
+    outer_counts = np.zeros(sample_count, dtype=float)
+    outer_components: list[int] = []
+    outer_randomizer = random.Random(int(payload["seed"]) + 1)
+    for _repeat in range(repeats):
+        outer_folds = _folds_for_run(sample_count, group_values, group_column, fold_count, outer_randomizer)
+        for held_indices in outer_folds:
+            held_set = set(held_indices)
+            train_indices = [index for index in range(sample_count) if index not in held_set]
+            x_outer, y_outer = x[train_indices], y[train_indices]
+            outer_groups = [group_values[index] for index in train_indices] if group_column else [""] * len(train_indices)
+            inner_group_count = len(set(outer_groups)) if group_column else len(train_indices)
+            inner_fold_count = min(5, inner_group_count)
+            if inner_fold_count < 2:
+                raise ValueError("Nested validation needs at least three samples or groups. Use more independent groups, or select an independent test set in a future run.")
+            inner_sum = np.zeros((max_components, len(train_indices), len(y_columns)), dtype=float)
+            inner_counts = np.zeros((max_components, len(train_indices)), dtype=float)
+            inner_randomizer = random.Random(int(payload["seed"]) + len(outer_components) + 17)
+            inner_folds = _folds_for_run(len(train_indices), outer_groups, group_column, inner_fold_count, inner_randomizer)
+            for inner_held in inner_folds:
+                inner_held_set = set(inner_held)
+                inner_train = [index for index in range(len(train_indices)) if index not in inner_held_set]
+                ix_train, ix_test = x_outer[inner_train], x_outer[inner_held]
+                iy_train, iy_test = y_outer[inner_train], y_outer[inner_held]
+                ix_train, ix_test = _scale_metadata_with_training(ix_train, ix_test, spectral_count)
+                if payload["preprocess"] == "center":
+                    inner_mean = ix_train.mean(axis=0)
+                    ix_train, ix_test = ix_train - inner_mean, ix_test - inner_mean
+                iy_scaled, _, iy_center, iy_scale = _scale_response_with_training(iy_train, iy_test, response_standardize)
+                inner_model = _fit_nipals(ix_train, iy_scaled, max_components)
+                for component_count in range(1, max_components + 1):
+                    inner_prediction = _predict(inner_model, ix_test, component_count) * iy_scale + iy_center
+                    inner_sum[component_count - 1, inner_held, :] += inner_prediction
+                    inner_counts[component_count - 1, inner_held] += 1
+            inner_predictions = inner_sum / np.maximum(1, inner_counts[:, :, None])
+            selection_scale = y_outer.std(axis=0, ddof=1)
+            selection_scale[~np.isfinite(selection_scale) | (selection_scale < 1e-12)] = 1.0
+            inner_losses = [float(np.mean([
+                np.sqrt(np.mean((inner_predictions[component, :, response] - y_outer[:, response]) ** 2)) / selection_scale[response]
+                for response in range(len(y_columns))
+            ])) for component in range(max_components)]
+            chosen = int(np.argmin(inner_losses)) + 1
+            outer_components.append(chosen)
+            ox_train, ox_test = x_outer, x[held_indices]
+            ox_train, ox_test = _scale_metadata_with_training(ox_train, ox_test, spectral_count)
+            if payload["preprocess"] == "center":
+                outer_mean = ox_train.mean(axis=0)
+                ox_train, ox_test = ox_train - outer_mean, ox_test - outer_mean
+            oy_scaled, _, oy_center, oy_scale = _scale_response_with_training(y_outer, y[held_indices], response_standardize)
+            outer_model = _fit_nipals(ox_train, oy_scaled, chosen)
+            outer_sum[held_indices, :] += _predict(outer_model, ox_test, chosen) * oy_scale + oy_center
+            outer_counts[held_indices] += 1
+            if progress_callback:
+                progress_callback(len(outer_components), total_folds)
+
+    best_predictions = outer_sum / np.maximum(1, outer_counts[:, None])
     final_x, _ = _scale_metadata_with_training(x, x, spectral_count)
     if payload["preprocess"] == "center":
         final_x = _preprocess(final_x, "center")
-    final_model = _fit_nipals(final_x, y, best_components)
-    map_coefficients = _regression_coefficients(final_model, best_components)
+    final_y_scaled, _, final_y_center, final_y_scale = _scale_response_with_training(y, y, response_standardize)
+    final_model = _fit_nipals(final_x, final_y_scaled, best_components)
+    map_coefficients = _regression_coefficients(final_model, best_components) * final_y_scale[None, :]
+    model_y_mean = final_y_center + final_model["y_mean"] * final_y_scale
     spectral_center = x_raw.mean(axis=0) if payload["preprocess"] == "center" else np.zeros(spectral_count, dtype=float)
     original_x_ids = {str(row.get(id_column, "")).strip() for row in spectra["data"] if not _missing(row.get(id_column))}
     original_y_ids = {str(row.get(id_column, "")).strip() for row in traits["data"] if not _missing(row.get(id_column))}
@@ -508,7 +587,7 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
         "metrics": [_metric(y[:, index], best_predictions[:, index]) for index in range(len(y_columns))],
         "scores": score_by_response,
         "bestComp": best_components,
-        "finalModel": {"loadings": np.asarray(final_model["loadings"]).tolist(), "components": final_model["components"], "coefficients": map_coefficients.tolist(), "xMean": final_model["x_mean"].tolist(), "yMean": final_model["y_mean"].tolist(), "spectralCenter": spectral_center.tolist()},
+        "finalModel": {"loadings": np.asarray(final_model["loadings"]).tolist(), "components": final_model["components"], "coefficients": map_coefficients.tolist(), "xMean": final_model["x_mean"].tolist(), "yMean": model_y_mean.tolist(), "spectralCenter": spectral_center.tolist()},
         "predictorLabels": predictor_labels,
         "metadataLabels": metadata_labels,
         "metadataPredictors": metadata_predictors,
@@ -516,6 +595,9 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
         "folds": fold_count,
         "repeats": repeats,
         "validation": validation,
+        "evaluationValidation": "nested-" + validation,
+        "responseStandardize": response_standardize,
+        "outerComponentCounts": outer_components,
         "groupCol": group_column,
         "preprocess": payload["preprocess"],
         "joined": len(matched_ids),
@@ -542,10 +624,9 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
   // The guided-examples page shares only the hero art; skip workbench-only setup there.
   if (!$('#runModel')) { initAsciiLandscapes(); return; }
   window.addEventListener('error',event=>{const message=$('#runReadiness');if(message)message.textContent=`App error: ${event.message||'Could not initialize the analysis controls.'}`;});
-  const state = { spectra: null, traits: null, result: null, files: {}, inputFiles:{spectra:null,traits:null}, manifest: null, raster: null, mapResult: null, tryProvenance:null, uploadState: {spectra:'empty',traits:'empty'}, responseUnits:{}, batchQueue:[], batchExports:[], batchProgress:null, activeRunConfig:null };
+  const state = { spectra: null, traits: null, result: null, files: {}, inputFiles:{spectra:null,traits:null}, manifest: null, raster: null, mapResult: null, uploadState: {spectra:'empty',traits:'empty'}, responseUnits:{}, batchQueue:[], batchExports:[], batchProgress:null, activeRunConfig:null };
   // TRY releases are user supplied and stay in memory; this index is limited to the
   // species, trait values, units, dataset IDs, and citations needed for the lookup UI.
-  let tryTraitRecords = new Map(), trySpeciesNames = [], trySourceFilename = '';
   const numeric = (v) => v !== '' && v != null && Number.isFinite(Number(v));
   const esc = (s) => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   // Hyperspectral scene explorer: lazily fetch the open-source Terrio WASM reader only
@@ -696,7 +777,7 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
   }
   function updateIdOptions(){
     const sel=$('#idColumn'),prior=sel.value,s=state.spectra,t=state.traits,oldMetadata=new Map(selectedMetadataPredictors().map(item=>[item.column,item]));
-    syncTrySpeciesColumns();
+
     sel.innerHTML='<option value="">Auto-detect</option>';
     const opts=[...new Set([...(s?s.headers.filter(h=>!numeric(h)):[]),...(t?t.headers.filter(h=>!numeric(h)):[])].filter(Boolean))];
     opts.forEach(value=>sel.add(new Option(value,value)));if(opts.includes(prior))sel.value=prior;
@@ -721,19 +802,6 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
       if(!candidates.length){metadata.innerHTML='<span class="response-empty">No additional non-spectral columns found.</span>';return;}
       candidates.forEach(column=>{const previous=oldMetadata.get(column),kind=previous?.kind||metadataTypeHint(s,column),label=document.createElement('label');label.className='metadata-option';const input=document.createElement('input');input.type='checkbox';input.className='metadata-check';input.value=column;input.checked=Boolean(previous);input.setAttribute('aria-label',`Use ${column} as an additional predictor`);input.addEventListener('change',updateStatus);const name=document.createElement('span');name.className='metadata-name';name.textContent=column;const type=document.createElement('select');type.className='metadata-kind';type.setAttribute('aria-label',`Encoding for ${column}`);type.add(new Option('Numeric','numeric'));type.add(new Option('Categorical','categorical'));type.value=kind;type.addEventListener('change',updateStatus);label.append(input,name,type);metadata.append(label);});
     }
-  }
-  /** Keep the TRY lookup's species-key choices aligned with the loaded spectral table. */
-  function syncTrySpeciesColumns(){
-    const select=$('#trySpeciesColumn');if(!select)return;const previous=select.value,s=state.spectra;
-    select.replaceChildren();
-    if(!s){select.add(new Option('Upload spectra first',''));select.disabled=true;return;}
-    const id=$('#idColumn')?.value||detectId(s),candidates=s.headers.filter(header=>header!==id&&!parseBandHeader(header)&&s.data.some(row=>!isMissingValue(row[header])));
-    if(!candidates.length){select.add(new Option('No species or metadata fields found',''));select.disabled=true;return;}
-    candidates.forEach(header=>select.add(new Option(header,header)));
-    const preferred=candidates.find(header=>/(species|taxon|scientific.?name|accepted.?name|accspecies)/i.test(header));
-    select.value=candidates.includes(previous)?previous:(preferred||'');select.disabled=false;
-    $('#tryApplyStatus').textContent=tryTraitRecords.size?'Choose the species column that matches TRY accepted names or IDs.':'Import TRY data, then choose the species column in your spectra.';
-    updateTryApplyButton();
   }
   function getNumericColumns(table,exclude=''){return table?table.headers.filter(h=>h!==exclude&&table.data.some(row=>numeric(row[h]))):[];}
   // Join and quality-control helpers: blank IDs are excluded; missing analytical rows are tracked.
@@ -790,62 +858,6 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     const progress=state.result||check.ready?100:loading?42:s&&t?70:s||t?50:0;$('#statusProgress').style.width=`${progress}%`;$('#statusProgress').parentElement.setAttribute('aria-valuenow',String(progress));
     updateRunState();
   }
-  // TRY lookup: TRY provides downloadable releases rather than an anonymous trait-value API.
-  // Parse the user's authorized tab-delimited extract, expose species/trait records locally,
-  // and optionally make a sample-aligned Y table from the chosen species-level summary.
-  function tryColumn(headers,names){const normalized=headers.map(header=>header.toLowerCase().replace(/[^a-z0-9]/g,''));for(const name of names){const index=normalized.indexOf(name.toLowerCase().replace(/[^a-z0-9]/g,''));if(index>=0)return headers[index];}return '';}
-  function trySpeciesKey(value){return String(value??'').normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();}
-  function updateTryApplyButton(){const button=$('#tryApplyTrait');if(button)button.disabled=!(state.spectra&&tryTraitRecords.size&&$('#trySpeciesColumn')?.value&&$('#tryTraitSelect')?.value);}
-  function fillTrySuggestions(query=''){
-    const list=$('#trySpeciesSuggestions');if(!list)return;list.replaceChildren();const needle=trySpeciesKey(query),matches=trySpeciesNames.filter(name=>!needle||trySpeciesKey(name).includes(needle)).slice(0,100);matches.forEach(name=>list.append(new Option(name,name)));
-  }
-  function trySummary(values,kind){const clean=values.filter(item=>Number.isFinite(item.value));if(!clean.length)return null;const sorted=clean.map(item=>item.value).sort((a,b)=>a-b);if(kind==='mean')return sorted.reduce((sum,value)=>sum+value,0)/sorted.length;const mid=Math.floor(sorted.length/2);return sorted.length%2?sorted[mid]:(sorted[mid-1]+sorted[mid])/2;}
-  function displayTrySpecies(){
-    const query=$('#trySpeciesQuery'),traitSelect=$('#tryTraitSelect'),panel=$('#trySpeciesResults');if(!query||!traitSelect||!panel)return;
-    const key=trySpeciesKey(query.value),entry=tryTraitRecords.get(key);fillTrySuggestions(query.value);traitSelect.replaceChildren();
-    if(!entry){traitSelect.add(new Option('Species not found in this TRY extract',''));traitSelect.disabled=true;panel.textContent=tryTraitRecords.size?'No exact accepted-species match. Check spelling, then try the TRY accepted name shown in suggestions.':'Import a TRY extract and enter a scientific name to see available measurements.';updateTryApplyButton();return;}
-    const traits=[...entry.traits.keys()].sort((a,b)=>a.localeCompare(b));traits.forEach(label=>traitSelect.add(new Option(label,label)));traitSelect.disabled=!traits.length;
-    if(!traits.length){panel.textContent='This species is present in the loaded file, but no numeric trait rows were found.';updateTryApplyButton();return;}
-    renderTryTraitRecords();
-  }
-  function renderTryTraitRecords(){
-    const key=trySpeciesKey($('#trySpeciesQuery')?.value),entry=tryTraitRecords.get(key),trait=$('#tryTraitSelect')?.value,panel=$('#trySpeciesResults');if(!entry||!trait||!panel)return;
-    const records=entry.traits.get(trait)||[],method=$('#trySummary').value,summary=trySummary(records,method);
-    const wrap=document.createElement('div'),heading=document.createElement('p');heading.className='try-summary-line';heading.textContent=`${entry.name} · ${trait} · ${method} ${summary==null?'not available':summary.toPrecision(6)} · ${records.length.toLocaleString()} numeric records`;wrap.append(heading);
-    const table=document.createElement('table');table.className='try-record-table';const header=document.createElement('tr');['Value','Unit','Dataset','Reference','Error risk'].forEach(label=>{const th=document.createElement('th');th.textContent=label;header.append(th);});const thead=document.createElement('thead');thead.append(header);table.append(thead);const body=document.createElement('tbody');records.slice(0,8).forEach(record=>{const row=document.createElement('tr');[record.value,record.unit||'not reported',record.dataset||'not reported',record.reference||'not reported',record.errorRisk||'not reported'].forEach(value=>{const cell=document.createElement('td');cell.textContent=String(value);row.append(cell);});body.append(row);});table.append(body);wrap.append(table);
-    if(records.length>8){const note=document.createElement('small');note.textContent=`Showing the first 8 records of ${records.length.toLocaleString()} in this extract.`;wrap.append(note);}panel.replaceChildren(wrap);updateTryApplyButton();
-  }
-  async function loadTryRelease(file){
-    const status=$('#tryDataStatus');if(!file)return;trySourceFilename=file.name;tryTraitRecords=new Map();trySpeciesNames=[];if(file.size>50*1024*1024){status.textContent='This TRY file is larger than the 50 MB in-browser lookup limit. Request only the species and traits you need from TRY, or prepare a smaller tab-delimited extract first.';return;}
-    status.textContent=`Reading ${file.name} · ${(file.size/1e6).toFixed(1)} MB…`;
-    try{
-      const reader=new FileReader(),raw=await new Promise((resolve,reject)=>{reader.onprogress=event=>{if(event.lengthComputable)status.textContent=`Reading ${file.name} · ${Math.round(event.loaded/event.total*100)}%`;};reader.onload=()=>{try{const bytes=new Uint8Array(reader.result),encoding=bytes[0]===0xff&&bytes[1]===0xfe?'utf-16le':bytes[0]===0xfe&&bytes[1]===0xff?'utf-16be':'windows-1252';resolve(new TextDecoder(encoding).decode(bytes));}catch(error){reject(error);}};reader.onerror=()=>reject(new Error('The browser could not read this TRY file.'));reader.readAsArrayBuffer(file);});
-      const table=await parseCSV(raw,pct=>{status.textContent=`Parsing TRY records · ${pct}%`;});
-      const speciesCol=tryColumn(table.headers,['AccSpeciesName','acceptedSpeciesName','SpeciesName']),speciesIdCol=tryColumn(table.headers,['AccSpeciesID','acceptedSpeciesID']),traitCol=tryColumn(table.headers,['TraitName']),standardValue=tryColumn(table.headers,['StdValue']),originalValue=tryColumn(table.headers,['OrigValueStr']),standardUnit=tryColumn(table.headers,['StdUnit']),originalUnit=tryColumn(table.headers,['OrigUnitStr']),datasetCol=tryColumn(table.headers,['Dataset']),referenceCol=tryColumn(table.headers,['Reference']),errorCol=tryColumn(table.headers,['ErrorRisk']),duplicateCol=tryColumn(table.headers,['OrigObsDataID']);
-      if((!speciesCol&&!speciesIdCol)||!traitCol||(!standardValue&&!originalValue))throw new Error('Expected TRY release columns such as AccSpeciesName, TraitName, StdValue / OrigValueStr, and StdUnit / OrigUnitStr.');
-      const index=new Map(),names=new Set();
-      for(const row of table.data){const name=String(row[speciesCol]||row.SpeciesName||'').trim(),id=String(row[speciesIdCol]||'').trim(),trait=String(row[traitCol]||'').trim();if(!trait||!name||duplicateCol&&String(row[duplicateCol]||'').trim())continue;const rawValue=standardValue&&numeric(row[standardValue])?row[standardValue]:originalValue?row[originalValue]:'';if(!numeric(rawValue))continue;const unit=String((standardValue&&numeric(row[standardValue])?row[standardUnit]:row[originalUnit])||'').trim(),label=`${trait}${unit?` · ${unit}`:''}`,record={value:Number(rawValue),unit,dataset:String(row[datasetCol]||''),reference:String(row[referenceCol]||''),errorRisk:String(row[errorCol]||'')};
-        const keys=[name,id].filter(Boolean).map(trySpeciesKey);for(const key of keys){let species=index.get(key);if(!species){species={name,traits:new Map()};index.set(key,species);}if(!species.traits.has(label))species.traits.set(label,[]);species.traits.get(label).push(record);}if(name)names.add(name);
-      }
-      tryTraitRecords=index;trySpeciesNames=[...names].sort((a,b)=>a.localeCompare(b));$('#trySpeciesQuery').value='';$('#tryTraitSelect').replaceChildren(new Option('Search a species first',''));$('#tryTraitSelect').disabled=true;fillTrySuggestions();status.textContent=`TRY lookup ready · ${trySpeciesNames.length.toLocaleString()} accepted species · ${[...new Set([...index.values()].flatMap(item=>[...item.traits.keys()]))].length.toLocaleString()} species-trait/unit combinations · ${file.name}. Data remain in this browser session.`;$('#trySpeciesResults').textContent='Enter a species name to inspect its numeric trait records.';updateTryApplyButton();
-    }catch(error){tryTraitRecords=new Map();trySpeciesNames=[];status.textContent=`TRY file could not be indexed: ${error.message}`;updateTryApplyButton();}
-  }
-  function applyTryTrait(){
-    const spectra=state.spectra,speciesColumn=$('#trySpeciesColumn').value,traitLabel=$('#tryTraitSelect').value,entry=tryTraitRecords.get(trySpeciesKey($('#trySpeciesQuery').value));if(!spectra||!speciesColumn||!traitLabel||!entry)return;
-    const id=$('#idColumn').value||detectId(spectra);if(!id||!spectra.headers.includes(id)){setNotice('Choose a sample ID column before creating the TRY response table.','error');return;}
-    const summaryKind=$('#trySummary').value,traitSlug=traitLabel.replace(/[^a-z0-9]+/gi,'_').replace(/^_|_$/g,''),traitOutput=`TRY_${traitSlug}_${summaryKind}`,lookup=new Map();
-    for(const [speciesKey,species] of tryTraitRecords){const values=species.traits.get(traitLabel);if(values?.length){const value=trySummary(values,summaryKind);if(value!=null)lookup.set(speciesKey,value);}}
-    const rows=spectra.data.map(row=>{const speciesValue=String(row[speciesColumn]??'').trim(),value=lookup.get(trySpeciesKey(speciesValue));return [row[id],speciesValue,value==null?'':value];});
-    const quote=value=>`"${String(value??'').replaceAll('"','""')}"`,csv=[[id,speciesColumn,traitOutput],...rows].map(row=>row.map(quote).join(',')).join('\r\n'),matched=rows.filter(row=>numeric(row[2])).length;
-    if(!matched){$('#tryApplyStatus').textContent='No spectral rows matched the accepted species names or IDs in this TRY extract.';return;}
-    const output=new File([csv],`canopy_try_${traitSlug}_${summaryKind}.csv`,{type:'text/csv'});state.tryProvenance=null;readFile(output,'traits').then(()=>{if(state.traits&&state.traits.headers.includes(speciesColumn)){$('#groupColumn').value=speciesColumn;updateStatus();}state.tryProvenance={database:'TRY Plant Trait Database',release_file:trySourceFilename,species_column:speciesColumn,trait:traitLabel,summary:summaryKind,matched_spectral_rows:matched,unmatched_spectral_rows:rows.length-matched,individual_measurement:false};$('#tryApplyStatus').textContent=`Created a response table for ${matched.toLocaleString()} of ${rows.length.toLocaleString()} spectral rows; unmatched species are blank and will be excluded for this selected trait.`;});
-  }
-  $('#tryDataFile')?.addEventListener('change',event=>{const file=event.currentTarget.files?.[0];event.currentTarget.value='';loadTryRelease(file);});
-  $('#trySpeciesQuery')?.addEventListener('input',displayTrySpecies);
-  $('#tryTraitSelect')?.addEventListener('change',renderTryTraitRecords);
-  $('#trySummary')?.addEventListener('change',renderTryTraitRecords);
-  $('#trySpeciesColumn')?.addEventListener('change',updateTryApplyButton);
-  $('#tryApplyTrait')?.addEventListener('click',applyTryTrait);
   // File picker and drag/drop upload path. FileReader avoids sending data to a server.
   function fileText(file,onProgress){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onprogress=e=>{if(e.lengthComputable)onProgress(Math.round(e.loaded/e.total*100));};reader.onload=()=>{try{const bytes=new Uint8Array(reader.result),encoding=bytes[0]===0xff&&bytes[1]===0xfe?'utf-16le':bytes[0]===0xfe&&bytes[1]===0xff?'utf-16be':'utf-8';resolve(new TextDecoder(encoding).decode(bytes));}catch(error){reject(new Error(`Could not decode this text file (${error.message}). Export it as UTF-8 CSV and try again.`));}};reader.onerror=()=>reject(new Error('The browser could not read this file. Try choosing it again.'));reader.onabort=()=>reject(new Error('File reading was cancelled.'));reader.readAsArrayBuffer(file);});}
   function showFileState(kind,status,file,progress,message){
@@ -861,7 +873,7 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
   /** Read, parse, validate, and summarize one selected CSV/TSV/TXT table. */
   async function readFile(file,kind){
     if(!file)return;
-    if(kind==='spectra'||kind==='traits'&&!file.name.startsWith('canopy_try_'))state.tryProvenance=null;
+
     const label=kind==='spectra'?'Spectral measurements':'Traits/reference';
     if(!/\.(csv|tsv|txt)$/i.test(file.name)){state[kind]=null;state.files[kind]=null;state.inputFiles[kind]=null;state.result=null;state.uploadState[kind]='error';$('#results').hidden=true;showFileState(kind,'error',file,0,`${file.name} is not a supported text table. Choose a .csv, .tsv, or tabular .txt file; export Excel workbooks as CSV first.`);updateStatus();return;}
     state[kind]=null;state.files[kind]=null;state.inputFiles[kind]=null;state.uploadState[kind]='loading';state.result=null;$('#results').hidden=true;
@@ -1029,9 +1041,9 @@ json.dumps(result, allow_nan=False)
     const readiness=inspectInputs();if(!readiness.ready)throw new Error(readiness.message);
     const id=$('#idColumn').value||autoSharedId(state.spectra,state.traits),xAxis=bandAxis(state.spectra,id,$('#axisUnits').value),yCols=selectedResponses(id);
     if(!yCols.length)throw new Error('Select at least one response variable before adding this pair.');
-    return {spectra:state.spectra,traits:state.traits,files:{...state.files},sourceFiles:{...state.inputFiles},uploadState:{...state.uploadState},tryProvenance:state.tryProvenance,
+    return {spectra:state.spectra,traits:state.traits,files:{...state.files},sourceFiles:{...state.inputFiles},uploadState:{...state.uploadState},
       id,xAxis,yCols,responseUnits:selectedResponseUnits(),groupCol:$('#groupColumn').value||null,metadataPredictors:selectedMetadataPredictors(),
-      preprocess:$('#preprocess').value,validation:$('#validation').value,folds:Number($('#folds').value),
+      preprocess:$('#preprocess').value,responseStandardize:$('#responseScaling').value==='standardize',validation:$('#validation').value,folds:Number($('#folds').value),
       repeats:Number($('#repeats').value),components:Number($('#components').value),seed:2026,
       vipEnabled:$('#vipEnabled').checked,heatmapEnabled:$('#heatmapEnabled').checked,correlationEnabled:$('#correlationEnabled').checked,
       signalMeasure:$('#signalMeasure').value,signalUnit:$('#signalUnit').value||null,axisChoice:$('#axisUnits').value};
@@ -1041,7 +1053,7 @@ json.dumps(result, allow_nan=False)
     const config=runConfig||captureRunConfig();state.activeRunConfig=config;
     const {spectra,traits,id,xAxis,yCols,groupCol,metadataPredictors}=config;
     const payload={spectra,traits,id,x_columns:xAxis.columns,y_columns:yCols,
-      metadata_predictors:metadataPredictors,group_column:groupCol,preprocess:config.preprocess,validation:config.validation,
+      metadata_predictors:metadataPredictors,group_column:groupCol,preprocess:config.preprocess,response_standardize:config.responseStandardize,validation:config.validation,
       folds:config.folds,repeats:config.repeats,components:config.components,seed:config.seed,
       vip_enabled:config.vipEnabled,heatmap_enabled:config.heatmapEnabled,correlation_enabled:config.correlationEnabled};
     return new Promise((resolve,reject)=>{
@@ -1052,7 +1064,7 @@ json.dumps(result, allow_nan=False)
         if(message.type==='progress'){
           const localProgress=message.completed/Math.max(1,message.total),batch=state.batchProgress;
           const percent=batch?Math.round((batch.index+localProgress)/batch.total*100):Math.round(localProgress*100);
-          $('#analysisProgressText').textContent=`${batch?`Batch ${batch.index+1} of ${batch.total} · `:''}Cross-validation fold ${message.completed} of ${message.total}`;
+          $('#analysisProgressText').textContent=`${batch?`Batch ${batch.index+1} of ${batch.total} · `:''}Nested outer fold ${message.completed} of ${message.total}`;
           $('#analysisProgressBar').style.width=`${percent}%`;
           return;
         }
@@ -1070,7 +1082,7 @@ json.dumps(result, allow_nan=False)
   function render(r){
     $('#results').hidden=false;
     const mappingModelButton=$('#downloadMappingModel'),mappingPackageButton=$('#downloadMappingPackage');if(mappingModelButton){mappingModelButton.disabled=Boolean(r.metadataPredictors?.length);mappingModelButton.title=r.metadataPredictors?.length?'Mapping models cannot contain additional field-level predictors.':'Save coefficients, preprocessing, response labels, and spectral-axis metadata for full-resolution local raster mapping.';}if(mappingPackageButton){mappingPackageButton.disabled=Boolean(r.metadataPredictors?.length);mappingPackageButton.title=r.metadataPredictors?.length?'Local raster mapping requires a spectral-only calibration.':'Export model, band catalog, matched calibration matrix, and run record for the local raster mapper.';}
-    $('#resultSummary').textContent=`${r.joined} matched samples · ${r.xCols.length} bands · ${r.xAxis.domains.join(' / ')} · ${r.validation==='loo'?(r.groupCol?'leave-one-group-out':'leave-one-out'):(r.groupCol?'repeated '+r.folds+'-fold grouped CV':'repeated '+r.folds+'-fold CV')} validation · ${r.bestComp} components${r.metadataPredictors?.length?` · ${r.metadataPredictors.length} additional predictors`:''}`;
+    $('#resultSummary').textContent=`${r.joined} matched samples · ${r.xCols.length} bands · ${r.xAxis.domains.join(' / ')} · nested ${r.validation==='loo'?(r.groupCol?'leave-one-group-out':'leave-one-out'):(r.groupCol?'repeated '+r.folds+'-fold grouped CV':'repeated '+r.folds+'-fold CV')} · ${r.bestComp} final components${r.metadataPredictors?.length?` · ${r.metadataPredictors.length} additional predictors`:''}`;
     const trait=$('#traitSelect');trait.innerHTML=r.yCols.map((name,i)=>`<option value="${i}">${esc(name)}${r.responseUnits?.[name]?` (${esc(r.responseUnits[name])})`:''}</option>`).join('');trait.onchange=()=>renderTrait(r,Number(trait.value));
     drawLoadings(r);renderTrait(r,0);
     $('.correlation-card').hidden=!r.correlationEnabled;$('.heatmap-card').hidden=!r.heatmapEnabled;$('.vip-card').hidden=!r.vipEnabled;
@@ -1079,10 +1091,10 @@ json.dumps(result, allow_nan=False)
     if(r.unmatchedX||r.unmatchedY||r.blankIdX||r.blankIdY)warnings.push(`${r.unmatchedX} spectra and ${r.unmatchedY} response rows could not be aligned by ID; ${r.blankIdX} spectra and ${r.blankIdY} response rows had blank IDs.`);
     const naSpectra=state.files.spectra?.naRowsDetected||0,naTraits=state.files.traits?.naRowsDetected||0;
     if(r.missingX||r.missingY)warnings.push(`Excluded ${r.missingX} spectral and ${r.missingY} response rows missing required selected fields; ${naSpectra} and ${naTraits} rows contained NA markers in any field at upload.`);
-    warnings.push('Component count was selected and scored on the same resampling scheme; reported CV skill can be optimistic after tuning. Use nested or independent validation for confirmatory performance.');
+    warnings.push('Reported metrics use nested validation: each outer fold was held out while inner folds selected its component count. This evaluates the chosen workflow within the supplied sampling design; independent transfer validation is still needed for new sites, seasons, species, or sensors.');
     setNotice(warnings.join(' '));$('#validationNotice').className='notice';updateStatus();if(!state.batchProgress)$('#results').scrollIntoView({behavior:'smooth',block:'start'});
     const custom=$('#customAnalysis');custom.hidden=false;custom.classList.remove('custom-reveal');requestAnimationFrame(()=>custom.classList.add('custom-reveal'));
-    state.manifest={app:'Canopy Spectral Ecology Workbench',version:'0.1.0',created_at:new Date().toISOString(),software:{analysis:'Embedded Python NIPALS PLSR via Pyodide',pyodide:'0.29.5',browser:navigator.userAgent,source_file:'app.js'},input_files:state.files,try_trait_reference:state.tryProvenance,alignment:{id_column:r.id,matched_samples:r.joined,unmatched_spectra:r.unmatchedX,unmatched_responses:r.unmatchedY,blank_id_spectra:r.blankIdX,blank_id_responses:r.blankIdY,missing_value_samples_removed:r.missingSamples,missing_value_spectra_rows_excluded:r.missingX,missing_value_response_rows_excluded:r.missingY,na_marker_rows_detected_spectra:naSpectra,na_marker_rows_detected_responses:naTraits},settings:{method:'PLSR NIPALS, multiresponse',selected_responses:r.selectedResponses,response_units:r.responseUnits||{},signal_measure:state.activeRunConfig?.signalMeasure||$('#signalMeasure').value,signal_unit:state.activeRunConfig?.signalUnit??($('#signalUnit').value||null),validation:r.validation,group_column:r.groupCol||null,folds:r.folds,repeats:r.repeats,seed:r.seed,maximum_components:state.activeRunConfig?.components??Number($('#components').value),selected_components:r.bestComp,preprocessing:r.preprocess,additional_predictors:r.metadataPredictors.map(item=>({column:item.column,encoding:item.kind})),follow_on_analyses:{wold_style_vip:r.vipEnabled,prediction_heatmap:r.heatmapEnabled,spectral_trait_correlation_matrix:r.correlationEnabled,correlation_test:'two-sided Pearson, nominal p-values unadjusted for multiple comparisons'},selection_metric:'mean RMSE across responses',reported_r2:'squared Pearson correlation between cross-validated observed and predicted values'},spectral_axis:{unit:r.xAxis.unit,label:r.xAxis.axisLabel,range:[Math.min(...r.xAxis.values),Math.max(...r.xAxis.values)],domains:r.xAxis.domains},dimensions:{samples:r.joined,spectral_bands:r.xCols.length,responses:r.yCols,additional_predictor_columns:r.metadataLabels.length,additional_predictor_features:r.metadataLabels,model_predictors:r.predictorLabels.length},metrics:Object.fromEntries(r.yCols.map((k,i)=>[k,{...r.metrics[i],unit:r.responseUnits?.[k]||null}])),notes:['CV predictions use the same resampling scheme used to select component count; performance may be optimistic.',r.groupCol?`Rows were grouped by ${r.groupCol}; generalization beyond those groups was not assessed.`:'Folds were randomly assigned without grouping by plot, site, campaign, or acquisition.','Pearson heatmap p-values are nominal and unadjusted for multiple comparisons; interpret as exploratory.',r.metadataPredictors.length?'Selected non-spectral fields were encoded as numeric columns or one-hot categorical levels; auxiliary predictors were standardized using each training fold.':'No additional non-spectral predictors were selected.','Response units are supplied by the user or inferred from the response header and are not independently validated.','Browser app; files were processed locally.']};state.manifest.spatial_mapping={enabled:false,status:'not run'};
+    state.manifest={app:'Canopy Spectral Ecology Workbench',version:'0.1.0',created_at:new Date().toISOString(),software:{analysis:'Embedded Python NIPALS PLSR via Pyodide',pyodide:'0.29.5',browser:navigator.userAgent,source_file:'app.js'},input_files:state.files,alignment:{id_column:r.id,matched_samples:r.joined,unmatched_spectra:r.unmatchedX,unmatched_responses:r.unmatchedY,blank_id_spectra:r.blankIdX,blank_id_responses:r.blankIdY,missing_value_samples_removed:r.missingSamples,missing_value_spectra_rows_excluded:r.missingX,missing_value_response_rows_excluded:r.missingY,na_marker_rows_detected_spectra:naSpectra,na_marker_rows_detected_responses:naTraits},settings:{method:'PLSR NIPALS, multiresponse',selected_responses:r.selectedResponses,response_units:r.responseUnits||{},signal_measure:state.activeRunConfig?.signalMeasure||$('#signalMeasure').value,signal_unit:state.activeRunConfig?.signalUnit??($('#signalUnit').value||null),validation:r.validation,performance_validation:r.evaluationValidation,outer_fold_selected_components:r.outerComponentCounts,group_column:r.groupCol||null,folds:r.folds,repeats:r.repeats,seed:r.seed,maximum_components:state.activeRunConfig?.components??Number($('#components').value),selected_components:r.bestComp,preprocessing:r.preprocess,additional_predictors:r.metadataPredictors.map(item=>({column:item.column,encoding:item.kind})),follow_on_analyses:{wold_style_vip:r.vipEnabled,prediction_heatmap:r.heatmapEnabled,spectral_trait_correlation_matrix:r.correlationEnabled,correlation_test:'two-sided Pearson, nominal p-values unadjusted for multiple comparisons'},selection_metric:'mean response-standardized RMSE across responses',response_scaling:state.activeRunConfig?.responseStandardize?'training-fold z-score for fitting; outputs inverse-transformed to original units':'raw response values',reported_r2:'predictive R2 = 1 - SSE/SST on nested held-out predictions; Pearson correlation is reported separately'},spectral_axis:{unit:r.xAxis.unit,label:r.xAxis.axisLabel,range:[Math.min(...r.xAxis.values),Math.max(...r.xAxis.values)],domains:r.xAxis.domains},dimensions:{samples:r.joined,spectral_bands:r.xCols.length,responses:r.yCols,additional_predictor_columns:r.metadataLabels.length,additional_predictor_features:r.metadataLabels,model_predictors:r.predictorLabels.length},metrics:Object.fromEntries(r.yCols.map((k,i)=>[k,{...r.metrics[i],unit:r.responseUnits?.[k]||null}])),notes:['Performance metrics use nested validation: outer held-out folds are scored after component count is selected using inner folds. Component diagnostic scores use repeated CV on the complete dataset and are not independent performance estimates.',r.groupCol?`Rows were grouped by ${r.groupCol}; generalization beyond those groups was not assessed.`:'Folds were randomly assigned without grouping by plot, site, campaign, or acquisition.','Pearson heatmap p-values are nominal and unadjusted for multiple comparisons; interpret as exploratory.',r.metadataPredictors.length?'Selected non-spectral fields were encoded as numeric columns or one-hot categorical levels; auxiliary predictors were standardized using each training fold.':'No additional non-spectral predictors were selected.','Rows with missing values in unused columns are retained; only fields selected for the run determine complete-case exclusions.','Response units are supplied by the user or inferred from the response header and are not independently validated.','Browser app; files were processed locally.']};state.manifest.spatial_mapping={enabled:false,status:'not run'};
   }
 
   // Lazy GeoTIFF reader/writer: CSV-only PLSR does not load raster tooling.
@@ -1139,7 +1151,7 @@ json.dumps(result, allow_nan=False)
         }}
       if(!validPixels)throw new Error('No valid pixels remained after nodata and vegetation-mask exclusions.');
       const response=r.yCols[Number($('#mapTrait').value)],responseUnit=r.responseUnits?.[response]||'',keys=metadata.keys||{},crs=keys.ProjectedCSTypeGeoKey||keys.GeographicTypeGeoKey||null,boundsText=metadata.bbox.map(value=>fmtCompact(value,5)).join(', '),georefTags={...metadata.georefTags};if(georefTags.ModelPixelScale){georefTags.ModelPixelScale=georefTags.ModelPixelScale.slice();georefTags.ModelPixelScale[0]*=scaleX;georefTags.ModelPixelScale[1]*=scaleY;}if(georefTags.ModelTransformation){georefTags.ModelTransformation=georefTags.ModelTransformation.slice();[0,4,8].forEach(index=>georefTags.ModelTransformation[index]*=scaleX);[1,5,9].forEach(index=>georefTags.ModelTransformation[index]*=scaleY);}const resolution=metadata.resolution?[metadata.resolution[0]*scaleX,metadata.resolution[1]*scaleY]:null,mapResult={width,height,sourceWidth,sourceHeight,downsampleX:scaleX,downsampleY:scaleY,predictions,validPixels,response,responseUnit,crs,bbox:metadata.bbox,origin:metadata.origin,resolution,geoKeys:keys,georefTags,noData:-9999,alignment:alignment.method,mask:$('#mapVegetationMask').checked,source:state.raster.file.name,boundsText};state.mapResult=mapResult;
-      state.manifest.spatial_mapping={enabled:true,source_raster:mapResult.source,source_dimensions:{width:sourceWidth,height:sourceHeight},output_dimensions:{width,height},source_pixels:sourcePixels,valid_pixels:validPixels,downsample_x:scaleX,downsample_y:scaleY,crs:crs?`EPSG:${crs}`:null,bounding_box:metadata.bbox,pixel_origin:metadata.origin,output_pixel_resolution:resolution,band_alignment:alignment.method,response,response_unit:responseUnit||null,vegetation_shadow_mask:mapResult.mask?{ndvi_greater_than:0.6,nir_reflectance_greater_than:0.06,red_target_nm:670,nir_target_nm:804,assumed_reflectance_scale:'0–1'}:null,pixel_level_uncertainty:'not estimated; displayed PLSR cross-validation metrics describe calibration samples'};
+      state.manifest.spatial_mapping={enabled:true,source_raster:mapResult.source,source_dimensions:{width:sourceWidth,height:sourceHeight},output_dimensions:{width,height},source_pixels:sourcePixels,valid_pixels:validPixels,downsample_x:scaleX,downsample_y:scaleY,crs:crs?`EPSG:${crs}`:null,bounding_box:metadata.bbox,pixel_origin:metadata.origin,output_pixel_resolution:resolution,band_alignment:alignment.method,response,response_unit:responseUnit||null,vegetation_shadow_mask:mapResult.mask?{ndvi_greater_than:0.6,nir_reflectance_greater_than:0.06,red_target_nm:670,nir_target_nm:804,assumed_reflectance_scale:'0–1'}:null,pixel_level_uncertainty:'not estimated; nested validation metrics describe calibration samples'};
       drawSpatialMap(mapResult);progress.hidden=true;clearNotice();
     }catch(error){progress.textContent=`Spatial prediction stopped: ${error.message}`;setNotice(`Spatial prediction stopped: ${error.message}`,'error');}finally{$('#runModel').disabled=false;updateStatus();updateSpatialReadiness();}
   }
@@ -1156,8 +1168,8 @@ json.dumps(result, allow_nan=False)
   function renderTrait(r,j){
     const obs=r.Y.map(row=>row[j]),pred=r.predictions.map(row=>row[j]),m=r.metrics[j],trait=r.yCols[j];
     const responseUnit=r.responseUnits?.[trait]?.trim()||'unit not specified';
-    $('#metricGrid').innerHTML=`<div class="metric"><label>CV R² · UNITLESS</label><strong>${fmt(m.r2,3)}</strong><small>${esc(trait)} · variance explained</small></div><div class="metric"><label>CV RMSE</label><strong>${fmt(m.rmse,3)}</strong><small>${esc(responseUnit)}</small></div><div class="metric"><label>CV BIAS</label><strong>${fmt(m.bias,3)}</strong><small>${esc(responseUnit)} · predicted − observed</small></div><div class="metric"><label>N · COMPONENTS</label><strong>${r.joined} · ${r.bestComp}</strong><small>matched samples · selected by CV</small></div>`;
-    $('#scatterMetric').textContent=`R² ${fmt(m.r2,3)} · RMSE ${fmt(m.rmse,3)} ${responseUnit} · bias ${fmt(m.bias,3)} ${responseUnit}`;
+    $('#metricGrid').innerHTML=`<div class="metric"><label>NESTED CV PREDICTIVE R²</label><strong>${fmt(m.r2,3)}</strong><small>${esc(trait)} · 1 − SSE/SST · Pearson r ${fmt(m.correlation,3)}</small></div><div class="metric"><label>NESTED CV RMSE</label><strong>${fmt(m.rmse,3)}</strong><small>${esc(responseUnit)}</small></div><div class="metric"><label>NESTED CV BIAS</label><strong>${fmt(m.bias,3)}</strong><small>${esc(responseUnit)} · predicted − observed</small></div><div class="metric"><label>N · FINAL COMPONENTS</label><strong>${r.joined} · ${r.bestComp}</strong><small>matched samples · selected by full-data inner CV</small></div>`;
+    $('#scatterMetric').textContent=`Predictive R² ${fmt(m.r2,3)} · Pearson r ${fmt(m.correlation,3)} · RMSE ${fmt(m.rmse,3)} ${responseUnit} · bias ${fmt(m.bias,3)} ${responseUnit}`;
     const {w,h}=plotDimensions('#scatterPlot',640,380),axisFont=Math.max(8,Math.min(10,w/64)),lo=Math.min(...obs,...pred),hi=Math.max(...obs,...pred),span=hi-lo||1,min=lo-span*.06,max=hi+span*.06,ticks=niceTicks(min,max,Math.max(3,Math.min(7,Math.floor(w/75)))),tickChars=Math.max(...ticks.map(t=>fmt(t,2).length)),pad={l:Math.max(66,Math.min(96,tickChars*axisFont*.72+42)),r:22,t:18,b:68},x=v=>pad.l+(v-min)/(max-min)*(w-pad.l-pad.r),y=v=>h-pad.b-(v-min)/(max-min)*(h-pad.t-pad.b);
     let html=`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Cross-validated observed versus predicted ${esc(trait)}"><line x1="${pad.l}" y1="${h-pad.b}" x2="${w-pad.r}" y2="${h-pad.b}" stroke="#758176"/><line x1="${pad.l}" y1="${pad.t}" x2="${pad.l}" y2="${h-pad.b}" stroke="#758176"/>`;
     ticks.forEach(t=>{html+=`<line x1="${pad.l}" y1="${y(t)}" x2="${w-pad.r}" y2="${y(t)}" stroke="#e8ece6"/><line x1="${x(t)}" y1="${h-pad.b}" x2="${x(t)}" y2="${h-pad.b+4}" stroke="#758176"/><text x="${pad.l-7}" y="${y(t)+axisFont*.4}" text-anchor="end" font-size="${axisFont}" fill="#738075">${fmt(t,2)}</text><text x="${x(t)}" y="${h-pad.b+axisFont*1.7}" text-anchor="middle" font-size="${axisFont}" fill="#738075">${fmt(t,2)}</text>`;});
@@ -1229,8 +1241,8 @@ json.dumps(result, allow_nan=False)
   // A compact, labeled sample-by-prediction matrix inspired by ecological correlation heatmaps.
   function drawPredictionHeatmap(r,j){
     const observed=r.Y.map(row=>row[j]),predicted=r.predictions.map(row=>row[j]),mean=observed.reduce((sum,value)=>sum+value,0)/observed.length,sd=Math.sqrt(observed.reduce((sum,value)=>sum+(value-mean)**2,0)/Math.max(1,observed.length-1))||1;
-    const unit=r.responseUnits?.[r.yCols[j]]||'unit not specified';let html=`<div class="prediction-matrix-scroll" tabindex="0" role="region" aria-label="Observed and predicted heatmap; scroll vertically to explore samples"><table class="prediction-matrix" aria-label="Observed and cross-validated predicted ${esc(r.yCols[j])} by sample"><thead><tr><th scope="col">Sample ID</th><th scope="col">Observed (${esc(unit)})</th><th scope="col">CV predicted (${esc(unit)})</th></tr></thead><tbody>`;
-    r.ids.forEach((id,index)=>{const obs=observed[index],pred=predicted[index],obsZ=(obs-mean)/sd,predZ=(pred-mean)/sd;html+=`<tr><th scope="row" title="${esc(id)}">${esc(id)}</th><td style="--cell-color:${heatColor(obsZ)}" title="${esc(id)} · observed ${fmt(obs,5)} · ${(obsZ>=0?'above':'below')} mean by ${fmt(Math.abs(obsZ),2)} SD">${fmt(obs,5)}</td><td style="--cell-color:${heatColor(predZ)}" title="${esc(id)} · cross-validated predicted ${fmt(pred,5)} · ${(predZ>=0?'above':'below')} observed mean by ${fmt(Math.abs(predZ),2)} SD">${fmt(pred,5)}</td></tr>`;});
+    const unit=r.responseUnits?.[r.yCols[j]]||'unit not specified';let html=`<div class="prediction-matrix-scroll" tabindex="0" role="region" aria-label="Observed and predicted heatmap; scroll vertically to explore samples"><table class="prediction-matrix" aria-label="Observed and nested held-out predicted ${esc(r.yCols[j])} by sample"><thead><tr><th scope="col">Sample ID</th><th scope="col">Observed (${esc(unit)})</th><th scope="col">Nested held-out predicted (${esc(unit)})</th></tr></thead><tbody>`;
+    r.ids.forEach((id,index)=>{const obs=observed[index],pred=predicted[index],obsZ=(obs-mean)/sd,predZ=(pred-mean)/sd;html+=`<tr><th scope="row" title="${esc(id)}">${esc(id)}</th><td style="--cell-color:${heatColor(obsZ)}" title="${esc(id)} · observed ${fmt(obs,5)} · ${(obsZ>=0?'above':'below')} mean by ${fmt(Math.abs(obsZ),2)} SD">${fmt(obs,5)}</td><td style="--cell-color:${heatColor(predZ)}" title="${esc(id)} · nested held-out predicted ${fmt(pred,5)} · ${(predZ>=0?'above':'below')} observed mean by ${fmt(Math.abs(predZ),2)} SD">${fmt(pred,5)}</td></tr>`;});
     html+=`</tbody></table></div><div class="heatmap-legend"><span>Below mean</span><i></i><span>Above mean</span><small>${esc(r.yCols[j])} (${esc(unit)}) · standardized color scale</small></div>`;$('#predictionHeatmap').innerHTML=html;
   }
   $('#runRecordNav').addEventListener('click',event=>{if(!state.result||!state.manifest){event.preventDefault();return;}$('#reproducibility').scrollIntoView({behavior:'smooth',block:'center'});});
@@ -1256,11 +1268,11 @@ json.dumps(result, allow_nan=False)
       try{
         const parseSavedFile=async(file,kind)=>{const raw=await fileText(file,pct=>{$('#analysisProgressText').textContent=`Batch ${index+1} of ${total} · reading ${kind} · ${pct}%`;});return parseCSV(raw);};
         const [spectra,traits]=await Promise.all([parseSavedFile(item.sourceFiles.spectra,'spectral table'),parseSavedFile(item.sourceFiles.traits,'response table')]);
-        item.config.spectra=spectra;item.config.traits=traits;state.spectra=spectra;state.traits=traits;state.files={...item.config.files};state.inputFiles={...item.sourceFiles};state.uploadState={...item.config.uploadState};state.tryProvenance=item.config.tryProvenance;state.activeRunConfig=item.config;item.status='running';renderBatchQueue();
+        item.config.spectra=spectra;item.config.traits=traits;state.spectra=spectra;state.traits=traits;state.files={...item.config.files};state.inputFiles={...item.sourceFiles};state.uploadState={...item.config.uploadState};state.activeRunConfig=item.config;item.status='running';renderBatchQueue();
         await runPythonAnalysis(item.config);item.status='complete';completed++;
         const prefix=`batch/${String(index+1).padStart(2,'0')}_${batchSlug(item.label)}/`;
         for(const output of outputFiles())state.batchExports.push({...output,name:prefix+output.name});
-        lastSuccess={spectra:state.spectra,traits:state.traits,files:state.files,inputFiles:state.inputFiles,uploadState:state.uploadState,tryProvenance:state.tryProvenance,result:state.result,manifest:state.manifest,activeRunConfig:state.activeRunConfig};
+        lastSuccess={spectra:state.spectra,traits:state.traits,files:state.files,inputFiles:state.inputFiles,uploadState:state.uploadState,result:state.result,manifest:state.manifest,activeRunConfig:state.activeRunConfig};
       }catch(error){item.status=`failed · ${error.message}`;failed++;}
       item.config.spectra=null;item.config.traits=null;renderBatchQueue();
     }
@@ -1282,12 +1294,12 @@ json.dumps(result, allow_nan=False)
     if(r.metadataPredictors?.length)throw new Error('Raster mapping requires a spectral-only model; this fit includes additional predictors.');
     return {format:'canopy-spatial-model',version:1,model_name:'Canopy PLSR mapping model',created_at:new Date().toISOString(),response_names:r.yCols,selected_components:r.bestComp,spectral:{columns:r.xCols,axis_values:r.xAxis.values,axis_unit:r.xAxis.unit,axis_label:r.xAxis.axisLabel},preprocessing:r.preprocess,spectral_center:r.finalModel.spectralCenter,x_mean:r.finalModel.xMean,coefficients:r.finalModel.coefficients,y_mean:r.finalModel.yMean,response_units:r.responseUnits||{},additional_predictors:[],input_signal:{measure:state.activeRunConfig?.signalMeasure||$('#signalMeasure').value,unit:state.activeRunConfig?.signalUnit??($('#signalUnit').value||null)},training:{samples:r.joined,source_manifest_created_at:state.manifest?.created_at,validation:r.validation,group_column:r.groupCol||null,cv_metrics:Object.fromEntries(r.yCols.map((name,index)=>[name,{...r.metrics[index],unit:r.responseUnits?.[name]||null}]))},method:'PLSR NIPALS; final calibration fit to complete matched samples using the selected component count'};
   }
-  function predictionRows(r){const rows=[['sample_id',...r.yCols.flatMap(name=>{const label=r.responseUnits?.[name]?`${name} (${r.responseUnits[name]})`:name;return [`${label}_observed`,`${label}_cv_predicted`];})]];r.ids.forEach((id,i)=>rows.push([id,...r.yCols.flatMap((_,j)=>[r.Y[i][j],r.predictions[i][j]])]));return rows;}
+  function predictionRows(r){const rows=[['sample_id',...r.yCols.flatMap(name=>{const label=r.responseUnits?.[name]?`${name} (${r.responseUnits[name]})`:name;return [`${label}_observed`,`${label}_nested_held_out_predicted`];})]];r.ids.forEach((id,i)=>rows.push([id,...r.yCols.flatMap((_,j)=>[r.Y[i][j],r.predictions[i][j]])]));return rows;}
   function outputFiles(){
     const r=state.result;if(!r)return [];
     const files=[],add=(name,content)=>files.push({name,content});
     const manifest=JSON.stringify(state.manifest,null,2),predictions=csvText(predictionRows(r));
-    add('run_manifest.json',manifest);add('cross_validated_predictions.csv',predictions);
+    add('run_manifest.json',manifest);add('nested_validation_predictions_by_sample.csv',predictions);
     add('matched_model_matrix.csv',csvText([['sample_id',...r.predictorLabels.map(label=>`X_${label}`),...r.yCols.map(label=>`Y_${label}${r.responseUnits?.[label]?` (${r.responseUnits[label]})`:''}`)],...r.ids.map((id,i)=>[id,...r.X[i],...r.Y[i]])]));
     if(!r.metadataPredictors?.length){
       add('spatial_model.json',JSON.stringify(spatialModelObject(r),null,2));
@@ -1295,10 +1307,11 @@ json.dumps(result, allow_nan=False)
       add('local_mapping/matched_calibration_matrix.csv',csvText([['sample_id',...r.xCols.map(name=>`X_${name}`),...r.yCols.map(name=>`Y_${name}${r.responseUnits?.[name]?` (${r.responseUnits[name]})`:''}`)],...r.ids.map((id,index)=>[id,...r.Xraw[index],...r.Y[index]])]));
       add('local_mapping/README.txt','Use spatial_model.json as the model file on Canopy’s Full-resolution mapping page. The band catalog records calibration column order and spectral-axis coordinates. matched_calibration_matrix.csv preserves complete matched raw spectral and response inputs; run_manifest.json records validation and model settings. Raster mapping requires compatible scene band centers or a confirmed identical band order, signal scaling, and a spectral-only model.');
     }
-    add('response_metrics.csv',csvText([['response','response_unit','cv_r2_unitless','cv_rmse','cv_bias','samples_n','components_n'],...r.yCols.map((name,i)=>[name,r.responseUnits?.[name]||'',r.metrics[i].r2,r.metrics[i].rmse,r.metrics[i].bias,r.joined,r.bestComp])]));
+    add('response_metrics.csv',csvText([['response','response_unit','nested_predictive_r2_unitless','pearson_r_unitless','nested_rmse','nested_bias','samples_n','components_n'],...r.yCols.map((name,i)=>[name,r.responseUnits?.[name]||'',r.metrics[i].r2,r.metrics[i].correlation,r.metrics[i].rmse,r.metrics[i].bias,r.joined,r.bestComp])]));
     add('component_validation_scores.csv',csvText([['response','response_unit','components_n','cv_r2_unitless','cv_rmse','cv_bias','selected'],...r.yCols.flatMap((name,j)=>r.scores[j].map((score,i)=>[name,r.responseUnits?.[name]||'',i+1,score.r2,score.rmse,score.bias,i+1===r.bestComp]))]));
-    const allPredictionRows=[['sample_id','response','response_unit','components','observed','cv_predicted']];r.yCols.forEach((response,j)=>r.allPredictions.forEach((component,i)=>r.ids.forEach((id,k)=>allPredictionRows.push([id,response,r.responseUnits?.[response]||'',i+1,r.Y[k][j],component[k][j]]))));
-    add('cross_validated_predictions_all_components.csv',csvText(allPredictionRows));
+    const allPredictionRows=[['sample_id','response','response_unit','components','observed','component_cv_predicted']];r.yCols.forEach((response,j)=>r.allPredictions.forEach((component,i)=>r.ids.forEach((id,k)=>allPredictionRows.push([id,response,r.responseUnits?.[response]||'',i+1,r.Y[k][j],component[k][j]]))));
+    add('component_selection_cv_predictions_all_components.csv',csvText(allPredictionRows));
+    add('nested_validation_predictions.csv',csvText([['sample_id','response','response_unit','observed','nested_held_out_predicted'],...r.yCols.flatMap((response,j)=>r.ids.map((id,i)=>[id,response,r.responseUnits?.[response]||'',r.Y[i][j],r.predictions[i][j]]))]));
     const means=r.xCols.map((band,j)=>{const values=(r.Xraw||r.X).map(row=>row[j]),mean=values.reduce((a,b)=>a+b,0)/values.length,sd=Math.sqrt(values.reduce((sum,value)=>sum+(value-mean)**2,0)/Math.max(1,values.length-1));return [band,r.xAxis.values[j],mean,sd,...(r.vipEnabled?r.yCols.map((_,i)=>r.vipScores?.[i]?.[j]??''):[])];});
     const signalUnit=state.activeRunConfig?.signalUnit||'';
     add('mean_spectrum_and_vip.csv',csvText([['spectral_band',r.xAxis.axisLabel,'mean_signal','mean_signal_unit','standard_deviation','standard_deviation_unit',...(r.vipEnabled?r.yCols.map(name=>`vip_${name}`):[])],...means.map(row=>[row[0],row[1],row[2],signalUnit,row[3],signalUnit,...row.slice(4)])]));
@@ -1316,7 +1329,7 @@ import matplotlib.pyplot as plt
 
 DATA = Path(__file__).resolve().parent.parent
 COLORS = {'spectrum': '#356e4c', 'prediction': '#426f54', 'loading': '#426f54'}
-TITLES = {'spectrum': 'Mean spectrum', 'prediction': 'Observed vs predicted', 'loading': 'PLS component 1 loadings'}
+TITLES = {'spectrum': 'Mean spectrum', 'prediction': 'Observed vs nested held-out predictions', 'loading': 'PLS component 1 loadings'}
 SIGNAL_LABEL = ${JSON.stringify(`${state.activeRunConfig?.signalMeasure || $('#signalMeasure').value} (${state.activeRunConfig?.signalUnit || 'unit not specified'})`)}
 AXIS_LABEL = ${JSON.stringify(r.xAxis.axisLabel)}
 RESPONSE_UNITS = ${JSON.stringify(r.responseUnits || {})}
@@ -1329,16 +1342,15 @@ ax.plot(x, mean, color=COLORS['spectrum']); ax.fill_between(x, mean-sd, mean+sd,
 ax.set_title(TITLES['spectrum']); ax.set_xlabel(AXIS_LABEL, labelpad=10); ax.set_ylabel(SIGNAL_LABEL, labelpad=10)
 fig.savefig('mean_spectrum.png', dpi=300, bbox_inches='tight')
 
-# Observed vs cross-validated predicted values at selected components
-predictions = pd.read_csv(DATA / 'cross_validated_predictions_all_components.csv')
-predictions = predictions[predictions['components'] == ${r.bestComp}]
+# Observed vs nested held-out predictions; component count selected within each outer training set
+predictions = pd.read_csv(DATA / 'nested_validation_predictions.csv')
 for response, group in predictions.groupby('response'):
     unit = RESPONSE_UNITS.get(response) or 'unit not specified'
     fig, ax = plt.subplots(figsize=(7, 6), constrained_layout=True)
-    ax.scatter(group['observed'], group['cv_predicted'], color=COLORS['prediction'])
+    ax.scatter(group['observed'], group['nested_held_out_predicted'], color=COLORS['prediction'])
     ax.set_title(f"{TITLES['prediction']} · {response}")
     ax.set_xlabel(f"Observed · {response} ({unit})", labelpad=10)
-    ax.set_ylabel(f"CV predicted · {response} ({unit})", labelpad=10)
+    ax.set_ylabel(f"Nested held-out predicted · {response} ({unit})", labelpad=10)
     fig.savefig(f"observed_vs_predicted_{response}.png", dpi=300, bbox_inches='tight')
 
 # Component 1 loadings are dimensionless; x uses the actual spectral coordinate.
@@ -1350,14 +1362,14 @@ ax.set_title(TITLES['loading']); ax.set_xlabel(AXIS_LABEL, labelpad=10); ax.set_
 fig.savefig('pls_loadings.png', dpi=300, bbox_inches='tight')
 `;
     add('figures/edit_figures.py',editableFigureCode);
-    const metricTable=r.yCols.map((name,i)=>`<tr><th>${esc(name)}</th><td>${esc(r.responseUnits?.[name]||'Unit not specified')}</td><td>${fmt(r.metrics[i].r2,4)}</td><td>${fmt(r.metrics[i].rmse,4)}</td><td>${fmt(r.metrics[i].bias,4)}</td></tr>`).join('');
+    const metricTable=r.yCols.map((name,i)=>`<tr><th>${esc(name)}</th><td>${esc(r.responseUnits?.[name]||'Unit not specified')}</td><td>${fmt(r.metrics[i].r2,4)}</td><td>${fmt(r.metrics[i].correlation,4)}</td><td>${fmt(r.metrics[i].rmse,4)}</td><td>${fmt(r.metrics[i].bias,4)}</td></tr>`).join('');
     const tableStyles='<style>.data-table{border-collapse:collapse;margin:1rem 0;display:block;max-width:100%;overflow:auto}.data-table th,.data-table td{padding:.5rem .8rem;border:1px solid #dce4db;white-space:nowrap}.correlation-matrix th,.correlation-matrix td{font-size:12px}.correlation-matrix thead th{height:140px;min-width:110px;background:#f3f5ef}.correlation-domain th{background:#edf2eb}.correlation-value.is-positive{background:#dceadd}.correlation-value.is-negative{background:#f3dfd2}.prediction-matrix-scroll,.correlation-table-scroll{max-width:100%;overflow:auto}.correlation-matrix,.prediction-matrix{width:max-content;min-width:520px}.prediction-matrix td{background:var(--cell-color)}figure{margin:2rem 0;border:1px solid #dce4db;padding:1rem;overflow:auto}figure svg{min-width:640px;width:100%;height:auto}</style>';
     const correlationTable=r.correlationEnabled?($('#correlationHeatmap')?.innerHTML||''):'',predictionTable=r.heatmapEnabled?($('#predictionHeatmap')?.innerHTML||''):'';
     const figures=['spectrumPlot','scatterPlot','loadingPlot'].map((id)=>{const markup=$(`#${id}`)?.querySelector('svg')?.outerHTML;return markup?`<figure>${markup}</figure>`:''}).join('');
-    add('analysis_report.html',`<!doctype html><html><meta charset="utf-8"><title>Canopy PLSR run report</title>${tableStyles}<style>body{font:16px system-ui,sans-serif;max-width:1100px;margin:2rem auto;padding:0 1rem;color:#25332c}table{border-collapse:collapse}td,th{padding:.6rem;border:1px solid #dce4db;text-align:left}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style><h1>Canopy spectral ecology · PLSR run report</h1><p>${r.joined} matched samples · ${r.xCols.length} spectral bands · ${r.bestComp} components</p><h2>Cross-validated model metrics</h2><table><thead><tr><th>Response</th><th>Response unit</th><th>R²</th><th>RMSE</th><th>Bias</th></tr></thead><tbody>${metricTable}</tbody></table><h2>Figures</h2>${figures}${r.correlationEnabled?`<h2>Band–trait correlation matrix</h2>${correlationTable}`:''}${r.heatmapEnabled?`<h2>Observed and cross-validated values</h2>${predictionTable}`:''}${state.mapResult?`<h2>Spatial prediction map</h2><img src="spatial/prediction_map_preview.png" alt="Spatial prediction map for ${esc(state.mapResult.response)}" style="max-width:100%;height:auto"><p>CRS: ${esc(state.mapResult.crs?`EPSG:${state.mapResult.crs}`:'not identified')} · ${state.mapResult.validPixels.toLocaleString()} valid pixels</p>`:''}<h2>Reproducibility record</h2><pre>${esc(manifest)}</pre></html>`);
+    add('analysis_report.html',`<!doctype html><html><meta charset="utf-8"><title>Canopy PLSR run report</title>${tableStyles}<style>body{font:16px system-ui,sans-serif;max-width:1100px;margin:2rem auto;padding:0 1rem;color:#25332c}table{border-collapse:collapse}td,th{padding:.6rem;border:1px solid #dce4db;text-align:left}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style><h1>Canopy spectral ecology · PLSR run report</h1><p>${r.joined} matched samples · ${r.xCols.length} spectral bands · ${r.bestComp} components</p><h2>Nested held-out model metrics</h2><table><thead><tr><th>Response</th><th>Response unit</th><th>Predictive R²</th><th>Pearson r</th><th>RMSE</th><th>Bias</th></tr></thead><tbody>${metricTable}</tbody></table><h2>Figures</h2>${figures}${r.correlationEnabled?`<h2>Band–trait correlation matrix</h2>${correlationTable}`:''}${r.heatmapEnabled?`<h2>Observed and nested held-out values</h2>${predictionTable}`:''}${state.mapResult?`<h2>Spatial prediction map</h2><img src="spatial/prediction_map_preview.png" alt="Spatial prediction map for ${esc(state.mapResult.response)}" style="max-width:100%;height:auto"><p>CRS: ${esc(state.mapResult.crs?`EPSG:${state.mapResult.crs}`:'not identified')} · ${state.mapResult.validPixels.toLocaleString()} valid pixels</p>`:''}<h2>Reproducibility record</h2><pre>${esc(manifest)}</pre></html>`);
     if(r.correlationEnabled)add('tables/band_trait_correlations.html',`<!doctype html><meta charset="utf-8"><title>Band-trait correlations</title>${tableStyles}${correlationTable}`);
     if(r.heatmapEnabled)add('tables/prediction_heatmap.html',`<!doctype html><meta charset="utf-8"><title>Observed and predicted values</title>${tableStyles}${predictionTable}`);
-    add('README.txt','Canopy PLSR results bundle\n\nrun_manifest.json records inputs, alignment, all selected settings, validation strategy, metrics, dimensions, and software context. CSV files contain the matched model matrix, cross-validated predictions at every component count, response metrics, spectrum summaries, component validation scores, component loadings, VIP scores, and (when calculated) band-trait correlations. Figures are SVG and can be opened or edited with vector-graphics software. If spatial mapping was run, a georeferenced prediction GeoTIFF and PNG preview are included under spatial/. analysis_report.html combines the primary figures, metric table, and full run record. Input files themselves are not copied into the bundle; the manifest records their names and summaries.\n');
+    add('README.txt','Canopy PLSR results bundle\n\nrun_manifest.json records inputs, alignment, all selected settings, validation strategy, metrics, dimensions, and software context. CSV files contain the matched model matrix, nested held-out predictions, component-selection CV predictions at every component count, response metrics, spectrum summaries, component validation scores, component loadings, VIP scores, and (when calculated) band-trait correlations. Figures are SVG and can be opened or edited with vector-graphics software. If spatial mapping was run, a georeferenced prediction GeoTIFF and PNG preview are included under spatial/. analysis_report.html combines the primary figures, metric table, and full run record. Input files themselves are not copied into the bundle; the manifest records their names and summaries.\n');
     return files;
   }
   function zipStored(files){
@@ -1366,7 +1378,7 @@ fig.savefig('pls_loadings.png', dpi=300, bbox_inches='tight')
       const record=new Uint8Array(46+name.length),cv=new DataView(record.buffer);u32(cv,0,0x02014b50);u16(cv,4,20);u16(cv,6,20);u16(cv,8,0x0800);u16(cv,10,0);u32(cv,16,crc);u32(cv,20,data.length);u32(cv,24,data.length);u16(cv,28,name.length);u32(cv,42,offset);record.set(name,46);central.push(record);offset+=local.length+data.length;}
     const centralSize=central.reduce((sum,item)=>sum+item.length,0),end=new Uint8Array(22),ev=new DataView(end.buffer);u32(ev,0,0x06054b50);u16(ev,8,files.length);u16(ev,10,files.length);u32(ev,12,centralSize);u32(ev,16,offset);parts.push(...central,end);return new Blob(parts,{type:'application/zip'});
   }
-  $('#downloadPredictions').addEventListener('click',()=>{const r=state.result;if(r)download('canopy_cv_predictions.csv',csvText(predictionRows(r)),'text/csv');});
+  $('#downloadPredictions').addEventListener('click',()=>{const r=state.result;if(r)download('canopy_nested_validation_predictions.csv',csvText(predictionRows(r)),'text/csv');});
   $('#downloadMappingModel')?.addEventListener('click',()=>{try{download('canopy_spatial_model.json',JSON.stringify(spatialModelObject(),null,2),'application/json');}catch(error){setNotice(error.message,'error');}});
   $('#downloadMappingPackage')?.addEventListener('click',()=>{try{const r=state.result,model=spatialModelObject(r),matrix=[['sample_id',...r.xCols.map(name=>`X_${name}`),...r.yCols.map(name=>`Y_${name}`)],...r.ids.map((id,index)=>[id,...r.Xraw[index],...r.Y[index]])],catalog=[['band_order','source_column','axis_value','axis_unit'],...r.xCols.map((column,index)=>[index+1,column,r.xAxis.values[index],r.xAxis.unit])],files=[{name:'canopy_spatial_model.json',content:JSON.stringify(model,null,2)},{name:'spectral_band_catalog.csv',content:csvText(catalog)},{name:'matched_calibration_matrix.csv',content:csvText(matrix)},{name:'run_manifest.json',content:JSON.stringify(state.manifest,null,2)},{name:'README.txt',content:'Canopy local mapping inputs\n\nSelect canopy_spatial_model.json on the Full-resolution mapping page. The model applies the final full-data PLSR calibration to compatible georeferenced raster bands. spectral_band_catalog.csv documents the calibration band coordinates and ordering. matched_calibration_matrix.csv and run_manifest.json preserve the matched training inputs and analysis provenance. Confirm raster signal scaling, nodata handling, band alignment, and the calibration domain before mapping. This package does not include the original raster scene.'}];downloadBlob('canopy_local_mapping_inputs.zip',zipStored(files));}catch(error){setNotice(`Could not package local mapping inputs: ${error.message}`,'error');}});
   $('#downloadManifest').addEventListener('click',()=>{if(state.manifest)download('canopy_run_manifest.json',JSON.stringify(state.manifest,null,2),'application/json');});
