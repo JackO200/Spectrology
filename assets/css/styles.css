@@ -1083,3 +1083,28 @@ html[data-theme="dark"] .followon-select label{color:#d0ddd1}
 
 /* Output cards remain closed in markup until a successful analysis render opens them. */
 .output-card[hidden]{display:none!important;visibility:hidden!important}
+
+.validation-guidance{display:block;max-width:52ch;margin-top:6px;color:#748277;font-size:11px;line-height:1.5}
+.validation-guidance.validation-caution{color:#806b49}
+.validation-guidance.validation-warning{color:#9a5e3e;font-weight:600}
+.imaging-spectroscopy-section{width:min(100%,1280px);margin:0 auto 30px;padding:clamp(20px,3vw,34px);border:1px solid var(--line);border-radius:8px;background:var(--white)}
+.imaging-spectroscopy-heading{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,.7fr);align-items:end;gap:20px;margin-bottom:18px}
+.imaging-spectroscopy-heading h2{margin:6px 0 0;font:700 clamp(22px,3vw,30px)/1.2 var(--display);color:var(--ink);letter-spacing:-.035em}
+.imaging-spectroscopy-heading>p{margin:0;color:var(--muted);font-size:13px;line-height:1.6}
+.imaging-spectroscopy-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.imaging-spectroscopy-grid article{min-width:0;padding:16px;border:1px solid var(--line);border-radius:6px;background:#fbfcf9}
+.imaging-spectroscopy-grid article>span{font:500 9px var(--mono);letter-spacing:.08em;color:#64826a}
+.imaging-spectroscopy-grid h3{margin:9px 0 6px;color:var(--ink);font:700 15px/1.35 var(--display)}
+.imaging-spectroscopy-grid p,.imaging-spectroscopy-note{margin:0;color:#68766b;font-size:12px;line-height:1.65}
+.imaging-spectroscopy-note{margin-top:15px;padding-top:13px;border-top:1px solid var(--line)}
+.imaging-spectroscopy-note a{color:var(--green);font-weight:600;text-underline-offset:2px}
+html[data-theme="dark"] .validation-guidance{color:#bdcbbf}
+html[data-theme="dark"] .validation-guidance.validation-caution{color:#dfc59b}
+html[data-theme="dark"] .validation-guidance.validation-warning{color:#e6a47e}
+html[data-theme="dark"] .imaging-spectroscopy-section{background:#202c24;border-color:#455649}
+html[data-theme="dark"] .imaging-spectroscopy-heading h2,html[data-theme="dark"] .imaging-spectroscopy-grid h3{color:#e6ede7}
+html[data-theme="dark"] .imaging-spectroscopy-heading>p,html[data-theme="dark"] .imaging-spectroscopy-grid p,html[data-theme="dark"] .imaging-spectroscopy-note{color:#bdcbbf}
+html[data-theme="dark"] .imaging-spectroscopy-grid article{background:#1d2721;border-color:#455649}
+html[data-theme="dark"] .imaging-spectroscopy-grid article>span{color:#a8c9ad}
+html[data-theme="dark"] .imaging-spectroscopy-note a{color:#b8d7bb}
+@media(max-width:760px){.imaging-spectroscopy-heading{grid-template-columns:1fr}.imaging-spectroscopy-grid{grid-template-columns:1fr}}
