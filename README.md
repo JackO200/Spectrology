@@ -24,7 +24,7 @@ Spectrology has a browser version and an optional local version. The interface i
 
 ### Start the browser version
 
-Open the [Spectrology GitHub Pages site](https://jacko200.github.io/Spectrology/) or serve the repository over HTTP from a static web server. Opening `index.html` directly as a `file://` URL may be blocked by browser worker security. The main calibration, classification, comparison, and TRY workflows do not require the local Python service. An internet connection is needed to load the Pyodide/NumPy runtime and any externally hosted resources. The analysis tables are processed in the browser and are not uploaded to Spectrology servers. Browser memory limits can constrain very large tables; use Spectrology Local for large geospatial scenes.
+For the browser version, open `index.html` in your web browser. The main calibration, classification, comparison, and TRY workflows do not require the local Python service. An internet connection is needed to load the Pyodide/NumPy runtime and any externally hosted resources. The analysis tables are processed in the browser and are not uploaded to Spectrology servers. Browser memory limits can constrain very large tables; use Spectrology Local for large geospatial scenes.
 
 ### Start Spectrology Local
 
