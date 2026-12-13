@@ -625,6 +625,8 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
   if (!$('#runModel')) { initAsciiLandscapes(); return; }
   window.addEventListener('error',event=>{const message=$('#runReadiness');if(message)message.textContent=`App error: ${event.message||'Could not initialize the analysis controls.'}`;});
   const state = { spectra: null, traits: null, result: null, files: {}, inputFiles:{spectra:null,traits:null}, manifest: null, raster: null, mapResult: null, uploadState: {spectra:'empty',traits:'empty'}, responseUnits:{}, batchQueue:[], batchExports:[], batchProgress:null, activeRunConfig:null };
+  // The post-PLSR pipeline is available only through the loopback Canopy Local service.
+  let customScriptName = '', customScriptSource = '', customLocalReady = false, customJobRunning = false, customDownloadUrl = '';
   // TRY releases are user supplied and stay in memory; this index is limited to the
   // species, trait values, units, dataset IDs, and citations needed for the lookup UI.
   const numeric = (v) => v !== '' && v != null && Number.isFinite(Number(v));
@@ -1080,6 +1082,7 @@ json.dumps(result, allow_nan=False)
   }
   // Results view: metrics, plots, caveats, and a downloadable provenance manifest.
   function render(r){
+    if(!customJobRunning){customDownloadUrl='';$('#customPipelineResults').hidden=true;$('#customPipelineLogDetails').hidden=true;$('#customPipelineProgress').hidden=true;$('#customPipelineState').textContent=customScriptSource?'SCRIPT READY':'READY WHEN SCRIPT SELECTED';$('#customPipelineSummary').textContent='PLSR complete. Select a script that reads the named Canopy inputs and writes results to its output directory.';}
     $('#results').hidden=false;
     const mappingModelButton=$('#downloadMappingModel'),mappingPackageButton=$('#downloadMappingPackage');if(mappingModelButton){mappingModelButton.disabled=Boolean(r.metadataPredictors?.length);mappingModelButton.title=r.metadataPredictors?.length?'Mapping models cannot contain additional field-level predictors.':'Save coefficients, preprocessing, response labels, and spectral-axis metadata for full-resolution local raster mapping.';}if(mappingPackageButton){mappingPackageButton.disabled=Boolean(r.metadataPredictors?.length);mappingPackageButton.title=r.metadataPredictors?.length?'Local raster mapping requires a spectral-only calibration.':'Export model, band catalog, matched calibration matrix, and run record for the local raster mapper.';}
     $('#resultSummary').textContent=`${r.joined} matched samples · ${r.xCols.length} bands · ${r.xAxis.domains.join(' / ')} · nested ${r.validation==='loo'?(r.groupCol?'leave-one-group-out':'leave-one-out'):(r.groupCol?'repeated '+r.folds+'-fold grouped CV':'repeated '+r.folds+'-fold CV')} · ${r.bestComp} final components${r.metadataPredictors?.length?` · ${r.metadataPredictors.length} additional predictors`:''}`;
@@ -1095,6 +1098,7 @@ json.dumps(result, allow_nan=False)
     setNotice(warnings.join(' '));$('#validationNotice').className='notice';updateStatus();if(!state.batchProgress)$('#results').scrollIntoView({behavior:'smooth',block:'start'});
     const custom=$('#customAnalysis');custom.hidden=false;custom.classList.remove('custom-reveal');requestAnimationFrame(()=>custom.classList.add('custom-reveal'));
     state.manifest={app:'Canopy Spectral Ecology Workbench',version:'0.1.0',created_at:new Date().toISOString(),software:{analysis:'Embedded Python NIPALS PLSR via Pyodide',pyodide:'0.29.5',browser:navigator.userAgent,source_file:'app.js'},input_files:state.files,alignment:{id_column:r.id,matched_samples:r.joined,unmatched_spectra:r.unmatchedX,unmatched_responses:r.unmatchedY,blank_id_spectra:r.blankIdX,blank_id_responses:r.blankIdY,missing_value_samples_removed:r.missingSamples,missing_value_spectra_rows_excluded:r.missingX,missing_value_response_rows_excluded:r.missingY,na_marker_rows_detected_spectra:naSpectra,na_marker_rows_detected_responses:naTraits},settings:{method:'PLSR NIPALS, multiresponse',selected_responses:r.selectedResponses,response_units:r.responseUnits||{},signal_measure:state.activeRunConfig?.signalMeasure||$('#signalMeasure').value,signal_unit:state.activeRunConfig?.signalUnit??($('#signalUnit').value||null),validation:r.validation,performance_validation:r.evaluationValidation,outer_fold_selected_components:r.outerComponentCounts,group_column:r.groupCol||null,folds:r.folds,repeats:r.repeats,seed:r.seed,maximum_components:state.activeRunConfig?.components??Number($('#components').value),selected_components:r.bestComp,preprocessing:r.preprocess,additional_predictors:r.metadataPredictors.map(item=>({column:item.column,encoding:item.kind})),follow_on_analyses:{wold_style_vip:r.vipEnabled,prediction_heatmap:r.heatmapEnabled,spectral_trait_correlation_matrix:r.correlationEnabled,correlation_test:'two-sided Pearson, nominal p-values unadjusted for multiple comparisons'},selection_metric:'mean response-standardized RMSE across responses',response_scaling:state.activeRunConfig?.responseStandardize?'training-fold z-score for fitting; outputs inverse-transformed to original units':'raw response values',reported_r2:'predictive R2 = 1 - SSE/SST on nested held-out predictions; Pearson correlation is reported separately'},spectral_axis:{unit:r.xAxis.unit,label:r.xAxis.axisLabel,range:[Math.min(...r.xAxis.values),Math.max(...r.xAxis.values)],domains:r.xAxis.domains},dimensions:{samples:r.joined,spectral_bands:r.xCols.length,responses:r.yCols,additional_predictor_columns:r.metadataLabels.length,additional_predictor_features:r.metadataLabels,model_predictors:r.predictorLabels.length},metrics:Object.fromEntries(r.yCols.map((k,i)=>[k,{...r.metrics[i],unit:r.responseUnits?.[k]||null}])),notes:['Performance metrics use nested validation: outer held-out folds are scored after component count is selected using inner folds. Component diagnostic scores use repeated CV on the complete dataset and are not independent performance estimates.',r.groupCol?`Rows were grouped by ${r.groupCol}; generalization beyond those groups was not assessed.`:'Folds were randomly assigned without grouping by plot, site, campaign, or acquisition.','Pearson heatmap p-values are nominal and unadjusted for multiple comparisons; interpret as exploratory.',r.metadataPredictors.length?'Selected non-spectral fields were encoded as numeric columns or one-hot categorical levels; auxiliary predictors were standardized using each training fold.':'No additional non-spectral predictors were selected.','Rows with missing values in unused columns are retained; only fields selected for the run determine complete-case exclusions.','Response units are supplied by the user or inferred from the response header and are not independently validated.','Browser app; files were processed locally.']};state.manifest.spatial_mapping={enabled:false,status:'not run'};
+    updateCustomPipelineControls();
   }
 
   // Lazy GeoTIFF reader/writer: CSV-only PLSR does not load raster tooling.
@@ -1383,7 +1387,65 @@ fig.savefig('pls_loadings.png', dpi=300, bbox_inches='tight')
   $('#downloadMappingPackage')?.addEventListener('click',()=>{try{const r=state.result,model=spatialModelObject(r),matrix=[['sample_id',...r.xCols.map(name=>`X_${name}`),...r.yCols.map(name=>`Y_${name}`)],...r.ids.map((id,index)=>[id,...r.Xraw[index],...r.Y[index]])],catalog=[['band_order','source_column','axis_value','axis_unit'],...r.xCols.map((column,index)=>[index+1,column,r.xAxis.values[index],r.xAxis.unit])],files=[{name:'canopy_spatial_model.json',content:JSON.stringify(model,null,2)},{name:'spectral_band_catalog.csv',content:csvText(catalog)},{name:'matched_calibration_matrix.csv',content:csvText(matrix)},{name:'run_manifest.json',content:JSON.stringify(state.manifest,null,2)},{name:'README.txt',content:'Canopy local mapping inputs\n\nSelect canopy_spatial_model.json on the Full-resolution mapping page. The model applies the final full-data PLSR calibration to compatible georeferenced raster bands. spectral_band_catalog.csv documents the calibration band coordinates and ordering. matched_calibration_matrix.csv and run_manifest.json preserve the matched training inputs and analysis provenance. Confirm raster signal scaling, nodata handling, band alignment, and the calibration domain before mapping. This package does not include the original raster scene.'}];downloadBlob('canopy_local_mapping_inputs.zip',zipStored(files));}catch(error){setNotice(`Could not package local mapping inputs: ${error.message}`,'error');}});
   $('#downloadManifest').addEventListener('click',()=>{if(state.manifest)download('canopy_run_manifest.json',JSON.stringify(state.manifest,null,2),'application/json');});
   $('#downloadBundle').addEventListener('click',async()=>{const files=outputFiles();if(!files.length)return;try{if(state.mapResult){const raster=await spatialGeoTIFFBlob(),mapCanvasBlob=await new Promise((resolve,reject)=>$('#spatialMapCanvas').toBlob(blob=>blob?resolve(blob):reject(new Error('Could not render the spatial map image.')),'image/png'));files.push({name:`spatial/${state.mapResult.response.replace(/[^a-z0-9_-]+/gi,'_')}_prediction.tif`,content:new Uint8Array(await raster.arrayBuffer())},{name:'spatial/prediction_map_preview.png',content:new Uint8Array(await mapCanvasBlob.arrayBuffer())});files[0].content=JSON.stringify(state.manifest,null,2);}downloadBlob('canopy_plsr_outputs.zip',zipStored(files));}catch(error){setNotice(`Could not package all outputs: ${error.message}`,'error');}});
-  $('#copyTemplate').addEventListener('click',async()=>{const t=document.querySelector('#customAnalysis .code-card pre').innerText;try{await navigator.clipboard.writeText(t);$('#copyTemplate').textContent='COPIED';setTimeout(()=>$('#copyTemplate').textContent='COPY TEMPLATE',1200);}catch{setNotice('Clipboard access is unavailable. Select and copy the starter code.');}});
+  // Custom pipelines receive named Canopy artifacts through run_canopy(context).
+  function updateCustomPipelineControls(){
+    const button=$('#runCustomPipeline'),inputList=$('#customInputFiles'),engine=$('#customEngineStatus');if(!button)return;
+    const hasRun=Boolean(state.result&&state.manifest);
+    button.disabled=!customLocalReady||!hasRun||!customScriptSource||customJobRunning;
+    if(inputList&&hasRun){
+      const names=['run_manifest.json','matched_raw_spectra.csv','matched_responses.csv','matched_model_matrix.csv','nested_validation_predictions.csv','response_metrics.csv','component_validation_scores.csv','component_selection_cv_predictions_all_components.csv','pls_component_1_loadings.csv'];
+      if(state.result.vipEnabled)names.push('vip_scores.csv');if(state.result.correlationEnabled)names.push('band_trait_correlations.csv');
+      inputList.replaceChildren(...names.map(name=>{const item=document.createElement('li');item.textContent=name;return item;}));
+    }
+    if(engine&&!customLocalReady)engine.textContent='Run Canopy.command (macOS) or Canopy.bat (Windows) to use local Python pipelines. This feature does not run on the browser-only site.';
+    if(!hasRun&&!customJobRunning)$('#customPipelineSummary').textContent='Run a PLSR model first. Canopy will then pass that run’s matched data and outputs to your script.';
+  }
+  async function initCustomPipeline(){
+    const drop=$('#customScriptDrop'),picker=$('#customScriptFile'),run=$('#runCustomPipeline');if(!drop||!picker||!run)return;
+    try{const response=await fetch('/api/health',{cache:'no-store'}),health=response.ok?await response.json():null;customLocalReady=health?.service==='canopy-local'&&health?.custom_analysis_supported===true;}
+    catch{customLocalReady=false;}
+    const engine=$('#customEngineStatus');if(customLocalReady){engine.textContent='Canopy Local is ready. Your script will use this computer’s Python environment.';engine.classList.add('is-ready');}
+    const acceptScript=async file=>{
+      if(!file)return;
+      if(!file.name.toLowerCase().endsWith('.py')){customScriptSource='';customScriptName='';$('#customScriptName').textContent='Choose a .py Python script.';$('#customPipelineState').textContent='SCRIPT REQUIRED';updateCustomPipelineControls();return;}
+      if(file.size>1024*1024){customScriptSource='';customScriptName='';$('#customScriptName').textContent='Script must be 1 MB or smaller.';$('#customPipelineState').textContent='SCRIPT TOO LARGE';updateCustomPipelineControls();return;}
+      try{customScriptSource=await file.text();customScriptName=file.name;$('#customScriptName').textContent=`${file.name} · ${(file.size/1024).toFixed(1)} KB`;$('#customPipelineState').textContent='SCRIPT READY';$('#customPipelineSummary').textContent='Script loaded. It must define run_canopy(context) and write its results inside context["output_dir"].';}
+      catch(error){customScriptSource='';customScriptName='';$('#customScriptName').textContent=`Could not read script: ${error.message}`;}
+      updateCustomPipelineControls();
+    };
+    drop.addEventListener('click',()=>picker.click());picker.addEventListener('change',event=>{acceptScript(event.target.files?.[0]);picker.value='';});
+    ['dragenter','dragover'].forEach(type=>drop.addEventListener(type,event=>{event.preventDefault();event.stopPropagation();drop.classList.add('dragging');}));
+    ['dragleave','drop'].forEach(type=>drop.addEventListener(type,event=>{event.preventDefault();event.stopPropagation();drop.classList.remove('dragging');}));
+    drop.addEventListener('drop',event=>acceptScript(event.dataTransfer?.files?.[0]));
+    $('#downloadCustomOutputs').addEventListener('click',()=>{if(customDownloadUrl)window.location.assign(customDownloadUrl);});
+    run.addEventListener('click',async()=>{
+      const r=state.result;if(!r||!state.manifest||!customScriptSource||!customLocalReady||customJobRunning)return;
+      customJobRunning=true;customDownloadUrl='';updateCustomPipelineControls();$('#customPipelineResults').hidden=true;$('#customPipelineLogDetails').hidden=true;$('#customPipelineProgress').hidden=false;$('#customPipelineProgressBar').style.width='3%';$('#customPipelinePercent').textContent='3%';$('#customPipelineState').textContent='PREPARING';$('#customPipelineStatus').textContent='Packaging the selected run and script…';$('#customPipelineSummary').textContent='Canopy is preparing matched inputs for local Python processing.';
+      try{
+        const outputs=Object.fromEntries(outputFiles().map(file=>[file.name,file.content]));
+        const inputFiles=[
+          {name:'run_manifest.json',content:JSON.stringify(state.manifest,null,2)},
+          {name:'matched_raw_spectra.csv',content:csvText([['sample_id',...r.xCols],...r.ids.map((id,index)=>[id,...r.Xraw[index]])])},
+          {name:'matched_responses.csv',content:csvText([['sample_id',...r.yCols],...r.ids.map((id,index)=>[id,...r.Y[index]])])},
+          ...['matched_model_matrix.csv','nested_validation_predictions.csv','response_metrics.csv','component_validation_scores.csv','component_selection_cv_predictions_all_components.csv','pls_component_1_loadings.csv','vip_scores.csv','band_trait_correlations.csv'].filter(name=>outputs[name]).map(name=>({name,content:outputs[name]}))
+        ];
+        const bundle=zipStored([{name:'canopy_custom.py',content:customScriptSource},...inputFiles.map(file=>({name:`inputs/${file.name}`,content:file.content}))]);
+        const response=await fetch('/api/custom-analysis/jobs',{method:'POST',headers:{'Content-Type':'application/zip','X-Canopy-Filename':'canopy_custom_inputs.zip'},body:bundle});
+        const started=await response.json().catch(()=>({}));if(!response.ok)throw new Error(started.error||`Canopy Local returned ${response.status}.`);
+        customDownloadUrl=started.download_url;let job=null;
+        while(true){const statusResponse=await fetch(started.status_url,{cache:'no-store'}),status=await statusResponse.json().catch(()=>({}));if(!statusResponse.ok)throw new Error(status.error||`Could not read local job status (${statusResponse.status}).`);job=status;$('#customPipelineProgressBar').style.width=`${Math.max(3,Number(job.progress)||0)}%`;$('#customPipelinePercent').textContent=`${Math.max(3,Number(job.progress)||0)}%`;$('#customPipelineStatus').textContent=job.message||job.stage||'Running custom analysis…';$('#customPipelineState').textContent=String(job.state||'RUNNING').replaceAll('_',' ').toUpperCase();if(job.state==='complete'||job.state==='failed')break;await new Promise(resolve=>setTimeout(resolve,1000));}
+        if(job.state==='failed'){throw new Error(job.message||'Custom Python pipeline failed.');}
+        $('#customPipelineProgressBar').style.width='100%';$('#customPipelinePercent').textContent='100%';$('#customPipelineSummary').textContent=job.message||'Custom analysis completed.';
+        const outputsList=$('#customOutputFiles');outputsList.replaceChildren(...(job.outputs||[]).map(item=>{const li=document.createElement('li');li.textContent=`${item.name} · ${(item.bytes/1024).toFixed(1)} KB`;return li;}));$('#customPipelineResults').hidden=false;
+        if(job.summary&&typeof job.summary==='object'&&Object.keys(job.summary).length){const pre=document.createElement('pre');pre.textContent=JSON.stringify(job.summary,null,2);$('#customPipelineSummary').append(document.createElement('br'),pre);}
+        $('#customPipelineLogDetails').hidden=false;$('#customPipelineLog').textContent='The complete stdout/stderr log is included in the custom outputs ZIP as custom_run.log.';
+      }catch(error){
+        $('#customPipelineState').textContent='FAILED';$('#customPipelineSummary').textContent=error.message;$('#customPipelineLogDetails').hidden=false;$('#customPipelineLog').textContent=error.message;
+      }finally{customJobRunning=false;updateCustomPipelineControls();}
+    });
+    updateCustomPipelineControls();
+  }
+  initCustomPipeline();
   $('#validation').addEventListener('change',e=>{$('#folds').disabled=e.target.value==='loo';$('#repeats').disabled=e.target.value==='loo';});
   // Reading carousel: keyboard/touch controls, auto-advance, and reduced-motion support.
   function initReadingCarousel(){

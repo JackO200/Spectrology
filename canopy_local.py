@@ -17,16 +17,19 @@ import argparse
 import csv
 import importlib.util
 import json
+import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
 import time
 import uuid
 import webbrowser
+import zipfile
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 
@@ -38,9 +41,14 @@ ACTIVE_UPLOADS: dict[str, dict] = {}
 JOBS: dict[str, dict] = {}
 MAPS: dict[str, dict] = {}
 TRAIT_FILES: dict[str, dict] = {}
+CUSTOM_JOBS: dict[str, dict] = {}
 STATE_LOCK = threading.Lock()
 JOB_SEMAPHORE = threading.Semaphore(1)
 WORK_DIR = Path(tempfile.mkdtemp(prefix="canopy-local-"))
+CUSTOM_BUNDLE_LIMIT = 512 * 1024 * 1024
+CUSTOM_SCRIPT_LIMIT = 1 * 1024 * 1024
+CUSTOM_OUTPUT_LIMIT = 1024 * 1024 * 1024
+CUSTOM_TIMEOUT_SECONDS = 30 * 60
 
 
 def rasterio_info() -> dict:
@@ -174,7 +182,16 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             return
         if route.path == "/api/health":
             self.send_json({"service": "canopy-local", "status": "ready", "version": "0.2.0",
-                            "rasterio": rasterio_info(), "jobs_supported": True})
+                            "rasterio": rasterio_info(), "jobs_supported": True,
+                            "custom_analysis_supported": True})
+            return
+        match = re.fullmatch(r"/api/custom-analysis/jobs/([a-f0-9-]+)", route.path)
+        if match:
+            self.get_custom_analysis_job(match.group(1))
+            return
+        match = re.fullmatch(r"/api/custom-analysis/jobs/([a-f0-9-]+)/download", route.path)
+        if match:
+            self.download_custom_analysis_job(match.group(1))
             return
         match = re.fullmatch(r"/api/geospatial/uploads/([a-f0-9-]+)", route.path)
         if match:
@@ -231,6 +248,9 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             return
         if route.path == "/api/trait-prediction/run":
             self.run_trait_prediction()
+            return
+        if route.path == "/api/custom-analysis/jobs":
+            self.start_custom_analysis_job()
             return
         match = re.fullmatch(r"/api/geospatial/maps/([a-f0-9-]+)/roi", route.path)
         if match:
@@ -369,6 +389,221 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             self.send_json({"error": str(exc)}, 400)
         except Exception as exc:
             self.send_json({"error": f"Local trait prediction failed: {exc}"}, 500)
+
+    def start_custom_analysis_job(self):
+        """Receive a run-input ZIP and launch its selected Python pipeline locally."""
+        bundle_path = None
+        try:
+            remaining = int(self.headers.get("Content-Length", "0"))
+            if not 0 < remaining <= CUSTOM_BUNDLE_LIMIT:
+                raise ValueError("The custom-analysis input bundle must be smaller than 512 MB.")
+            free_bytes = shutil.disk_usage(WORK_DIR).free
+            if remaining > free_bytes - min(256 * 1024 * 1024, free_bytes // 10):
+                raise ValueError("There is not enough free disk space for the custom-analysis input bundle.")
+            job_id = str(uuid.uuid4())
+            bundle_path = WORK_DIR / f"custom-input-{job_id}.zip"
+            with bundle_path.open("wb") as target:
+                left = remaining
+                while left:
+                    chunk = self.rfile.read(min(UPLOAD_CHUNK_BYTES, left))
+                    if not chunk:
+                        raise ValueError("The custom-analysis upload ended before all bytes arrived.")
+                    target.write(chunk)
+                    left -= len(chunk)
+            job_dir = WORK_DIR / f"custom-job-{job_id}"
+            record = {"job_id": job_id, "kind": "custom_analysis", "state": "queued",
+                      "stage": "queued", "progress": 0,
+                      "message": "Custom pipeline received; waiting for the local Python runtime.",
+                      "created": time.time(), "script_name": "canopy_custom.py",
+                      "job_dir": job_dir, "bundle_path": bundle_path}
+            with STATE_LOCK:
+                CUSTOM_JOBS[job_id] = record
+            threading.Thread(target=self.run_custom_analysis_job,
+                             args=(job_id, bundle_path, job_dir), daemon=True,
+                             name=f"canopy-custom-{job_id[:8]}").start()
+            self.send_json({"job_id": job_id, "state": "queued",
+                            "status_url": f"/api/custom-analysis/jobs/{job_id}",
+                            "download_url": f"/api/custom-analysis/jobs/{job_id}/download"}, 202)
+        except ValueError as exc:
+            if bundle_path and bundle_path.exists():
+                bundle_path.unlink(missing_ok=True)
+            self.send_json({"error": str(exc)}, 400)
+        except Exception as exc:
+            if bundle_path and bundle_path.exists():
+                bundle_path.unlink(missing_ok=True)
+            self.send_json({"error": f"Could not start the custom pipeline: {exc}"}, 500)
+
+    @staticmethod
+    def _extract_custom_bundle(bundle_path: Path, job_dir: Path) -> tuple[Path, Path]:
+        """Extract only the expected script and flat input files, with size/path checks."""
+        inputs_dir = job_dir / "inputs"
+        output_dir = job_dir / "outputs"
+        inputs_dir.mkdir(parents=True, exist_ok=False)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        script_path = job_dir / "canopy_custom.py"
+        required_inputs = {"run_manifest.json", "matched_raw_spectra.csv", "matched_responses.csv",
+                          "nested_validation_predictions.csv"}
+        seen: set[str] = set()
+        total_size = 0
+        script_seen = False
+        with zipfile.ZipFile(bundle_path, "r") as archive:
+            members = archive.infolist()
+            if not 5 <= len(members) <= 64:
+                raise ValueError("The bundle must contain one Python script and the expected PLSR inputs.")
+            for member in members:
+                if member.is_dir():
+                    raise ValueError("Directory entries are not accepted in a custom-analysis bundle.")
+                relative = PurePosixPath(member.filename)
+                if relative.is_absolute() or ".." in relative.parts or len(relative.parts) not in {1, 2}:
+                    raise ValueError("The bundle contains an unsafe path.")
+                if member.filename in seen:
+                    raise ValueError("The bundle contains duplicate file names.")
+                seen.add(member.filename)
+                if member.file_size > 256 * 1024 * 1024:
+                    raise ValueError(f"Bundle file {member.filename} is larger than 256 MB.")
+                total_size += member.file_size
+                if total_size > CUSTOM_BUNDLE_LIMIT:
+                    raise ValueError("The expanded custom-analysis input bundle exceeds 512 MB.")
+                if member.file_size and member.compress_size == 0:
+                    raise ValueError("The bundle contains an invalid compressed-size declaration.")
+                if member.compress_size and member.file_size / member.compress_size > 1000:
+                    raise ValueError("The bundle has an unusually high compression ratio and was rejected.")
+
+                if relative.parts == ("canopy_custom.py",):
+                    if member.file_size > CUSTOM_SCRIPT_LIMIT:
+                        raise ValueError("The custom Python script exceeds the 1 MB limit.")
+                    target_path = script_path
+                    script_seen = True
+                elif len(relative.parts) == 2 and relative.parts[0] == "inputs":
+                    filename = safe_filename(relative.parts[1], "input")
+                    if filename != relative.parts[1]:
+                        raise ValueError("An input file name contains unsupported path characters.")
+                    target_path = inputs_dir / filename
+                else:
+                    raise ValueError("The bundle may contain only canopy_custom.py and flat files under inputs/.")
+
+                with archive.open(member, "r") as source, target_path.open("wb") as target:
+                    shutil.copyfileobj(source, target, length=UPLOAD_CHUNK_BYTES)
+        if not script_seen:
+            raise ValueError("The bundle is missing canopy_custom.py.")
+        missing = required_inputs - {PurePosixPath(name).name for name in seen if name.startswith("inputs/")}
+        if missing:
+            raise ValueError("The bundle is missing required PLSR input files: " + ", ".join(sorted(missing)))
+        return script_path, inputs_dir
+
+    @staticmethod
+    def _custom_output_files(output_dir: Path) -> list[dict]:
+        """List ordinary output files without following links or exposing full paths."""
+        files = []
+        total_size = 0
+        for path in sorted(output_dir.rglob("*")):
+            if path.is_symlink():
+                raise ValueError("Custom output contains a symbolic link; remove it and run again.")
+            if not path.is_file():
+                continue
+            relative = path.relative_to(output_dir).as_posix()
+            if relative.startswith("../") or Path(relative).is_absolute():
+                raise ValueError("Custom output contains an unsafe path.")
+            total_size += path.stat().st_size
+            if total_size > CUSTOM_OUTPUT_LIMIT:
+                raise ValueError("Custom pipeline outputs exceed the 1 GB download limit.")
+            files.append({"name": relative, "path": path, "bytes": path.stat().st_size})
+        if not files:
+            raise ValueError("The pipeline completed without creating any files in context['output_dir'].")
+        return files
+
+    def run_custom_analysis_job(self, job_id: str, bundle_path: Path, job_dir: Path):
+        """Run researcher code in a separate local Python process and package its outputs."""
+        acquired = False
+        try:
+            with STATE_LOCK:
+                CUSTOM_JOBS[job_id].update(stage="waiting_for_slot",
+                                           message="Waiting for other local raster or custom jobs to finish.")
+            JOB_SEMAPHORE.acquire()
+            acquired = True
+            with STATE_LOCK:
+                CUSTOM_JOBS[job_id].update(state="running", stage="preparing_inputs", progress=5,
+                                           message="Preparing the PLSR run files for the custom script.")
+            job_dir.mkdir(parents=True, exist_ok=False)
+            script_path, inputs_dir = self._extract_custom_bundle(bundle_path, job_dir)
+            output_dir = job_dir / "outputs"
+            logs_path = job_dir / "custom_run.log"
+            with STATE_LOCK:
+                CUSTOM_JOBS[job_id].update(stage="running_script", progress=15,
+                                           message="Running canopy_custom.py in Canopy Local's Python environment.")
+            runner = ROOT / "custom-analysis" / "runner.py"
+            environment = {key: value for key, value in os.environ.items()
+                           if key.upper() in {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR"}}
+            environment["PYTHONIOENCODING"] = "utf-8"
+            with logs_path.open("w", encoding="utf-8", errors="replace") as log_file:
+                completed = subprocess.run(
+                    [sys.executable, "-I", str(runner), str(script_path), str(inputs_dir), str(output_dir)],
+                    cwd=job_dir, env=environment, stdout=log_file, stderr=subprocess.STDOUT,
+                    timeout=CUSTOM_TIMEOUT_SECONDS, check=False,
+                )
+            if completed.returncode != 0:
+                log_tail = logs_path.read_text(encoding="utf-8", errors="replace")[-24_000:]
+                raise RuntimeError(f"Custom script exited with status {completed.returncode}.\n{log_tail}")
+
+            output_files = self._custom_output_files(output_dir)
+            summary_path = output_dir / "custom_result.json"
+            try:
+                summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
+            except (OSError, json.JSONDecodeError):
+                summary = {"note": "The script returned a summary that could not be read as JSON."}
+            archive_path = job_dir / "canopy_custom_outputs.zip"
+            with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+                for item in output_files:
+                    archive.write(item["path"], arcname=item["name"])
+                if logs_path.exists():
+                    archive.write(logs_path, arcname="custom_run.log")
+            with STATE_LOCK:
+                CUSTOM_JOBS[job_id].update(state="complete", stage="complete", progress=100,
+                                           message=f"Custom pipeline completed and created {len(output_files)} output file(s).",
+                                           summary=summary, outputs=[{"name": item["name"], "bytes": item["bytes"]}
+                                                                     for item in output_files],
+                                           download_path=archive_path)
+        except subprocess.TimeoutExpired:
+            with STATE_LOCK:
+                CUSTOM_JOBS[job_id].update(state="failed", stage="timed_out", progress=100,
+                                           message=f"The custom pipeline exceeded the {CUSTOM_TIMEOUT_SECONDS // 60}-minute time limit.")
+        except Exception as exc:
+            with STATE_LOCK:
+                CUSTOM_JOBS[job_id].update(state="failed", stage="failed", progress=100,
+                                           message=str(exc), error=str(exc))
+        finally:
+            bundle_path.unlink(missing_ok=True)
+            if acquired:
+                JOB_SEMAPHORE.release()
+
+    @staticmethod
+    def _public_custom_job(record: dict) -> dict:
+        """Return only status, safe summary, and relative output names to the UI."""
+        return {key: record[key] for key in ("job_id", "kind", "state", "stage", "progress",
+                                             "message", "created", "script_name", "summary", "outputs")
+                if key in record}
+
+    def get_custom_analysis_job(self, job_id: str):
+        with STATE_LOCK:
+            record = CUSTOM_JOBS.get(job_id)
+            payload = self._public_custom_job(record) if record else None
+        self.send_json(payload or {"error": "Unknown custom-analysis job ID."}, 200 if payload else 404)
+
+    def download_custom_analysis_job(self, job_id: str):
+        with STATE_LOCK:
+            record = CUSTOM_JOBS.get(job_id)
+            archive_path = record.get("download_path") if record and record.get("state") == "complete" else None
+        if not archive_path or not archive_path.exists():
+            self.send_json({"error": "Custom outputs are not ready or this local session has expired."}, 404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/zip")
+        self.send_header("Content-Length", str(archive_path.stat().st_size))
+        self.send_header("Content-Disposition", 'attachment; filename="canopy_custom_analysis_outputs.zip"')
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        with archive_path.open("rb") as source:
+            shutil.copyfileobj(source, self.wfile, length=UPLOAD_CHUNK_BYTES)
 
     def get_upload_metadata(self, upload_id: str, query: dict):
         """Inspect the chosen image subdataset without reading raster pixels."""

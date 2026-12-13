@@ -43,7 +43,7 @@ Scene support depends on the GDAL-readable layout and georeferencing in the file
 ## Examples, custom analysis, and data
 
 - [`examples.html`](examples.html) provides guided practice using the AraDiv Arabidopsis spectra/traits dataset, in-browser PFTC6 Norway and Griffith spectral classification demos, compact NEON/EMIT scene examples, and local trait/raster workflows. **Download all workflow data** starts six separate downloads: the compact sample ZIP, GreenHyperSpectra reference, three Norway source tables, and a public Tanager orthorectified scene (about 1.1 GB total). The data guide identifies which workflows each input supports in browser and Canopy Local. The 6.67 GB Dryad archive is excluded; user-provided inputs remain separate.
-- [`custom-analysis/README.md`](custom-analysis/README.md) documents the custom-analysis handoff and integration contract. Canopy does not execute arbitrary user scripts in the browser.
+- [`custom-analysis/README.md`](custom-analysis/README.md) documents the advanced post-PLSR Python pipeline. Canopy Local supplies the completed run’s matched data, manifest, and diagnostics to a selected `run_canopy(context)` script and collects outputs. This runs as ordinary local Python under the user's account, not in a sandbox; run only trusted code. The static browser site does not execute scripts.
 - The landing page’s **Need data?** section links to [NASA Earthdata Search](https://search.earthdata.nasa.gov/search) and Planet’s [Tanager-1 STAC catalog](https://www.planet.com/data/stac/browser/tanager-core-imagery/catalog.json).
 - TRY trait records are user-supplied. The separate `try.html` page reads a user-provided extract locally, builds a species-level mean or median response CSV, and does not connect to restricted TRY records. Follow TRY access terms and preserve source, units, and provenance.
 
@@ -61,7 +61,7 @@ trait-prediction.html, trait-prediction.js  Local GreenHyperSpectra PLSR fit and
 trait_prediction.py                         Source-grouped reference-model fitting and prediction
 geospatial/                                 Rasterio scene tools and dependencies
 examples.html, examples/                    Practice guide and compact/example data documentation
-custom-analysis/                            Custom workflow integration notes
+custom-analysis/                            Local post-PLSR script contract, runner, and starter template
 tools/                                      Reproducible example-data preparation utilities
 ```
 
