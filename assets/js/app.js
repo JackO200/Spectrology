@@ -1263,7 +1263,7 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     const name='peatland_species_comparison_sample.csv';state.files={spectra:{name,bytes:null,rows:table.data.length,naRowsDetected:0},traits:{name,bytes:null,rows:table.data.length,naRowsDetected:0}};
     showFileState('spectra','loaded',{name},100,'Built-in sample · 144 leaf spectra · 16 species · adaxial reflectance');showFileState('traits','loaded',{name},100,'Combined sample · group trait: Species · unique key: Site + Sample_ID');
     updateIdOptions();$('#idColumn').value='Record_ID';updateIdOptions();$('#groupAnalysisColumn').value='Species';$('#groupColumn').value='';
-    updateStatus();clearNotice();setNotice('Sample note: each species was collected at one site, so site and species effects are confounded. This is for exercising grouped analysis, not testing cross-site species transfer.');$('#workflow').scrollIntoView({behavior:'smooth',block:'start'});
+    updateStatus();clearNotice();setNotice('Sample note: each species was collected at one site, so site and species effects are confounded. This is for exercising grouped analysis, not testing cross-site species transfer. The noisy 2,311–2,500 nm raw-data tail is omitted.');$('#workflow').scrollIntoView({behavior:'smooth',block:'start'});
   }
   if($('#loadExample'))$('#loadExample').addEventListener('click',demo);if($('#useDemo'))$('#useDemo').addEventListener('click',demo);
   $('#loadPeatlandDemo')?.addEventListener('click',loadPeatlandSpeciesDemo);

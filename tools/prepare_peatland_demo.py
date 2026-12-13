@@ -10,7 +10,7 @@ from collections import Counter
 from pathlib import Path
 
 
-WAVELENGTHS = list(range(350, 2501, 50))
+WAVELENGTHS = list(range(350, 2301, 50))
 SPECIES_LABELS = {"Vaccinum_uliginosum": "Vaccinium uliginosum"}
 
 
@@ -65,7 +65,7 @@ def main() -> None:
         + ";\n",
         encoding="utf-8",
     )
-    print(f"Wrote {len(dataset['rows'])} labeled spectra across 16 species and 44 wavelength bands to {args.output}")
+    print(f"Wrote {len(dataset['rows'])} labeled spectra across 16 species and 40 wavelength bands to {args.output}")
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ This compact Spectrology sample is derived from the raw vascular-plant spectra i
 
 - 144 leaf spectra: nine samples for each of 16 vascular-plant classes.
 - Adaxial-side reflectance measurements (`Side = Adaxial`, `Quantity = R`) only, to keep the comparison on one measurement type.
-- 44 wavelength columns from 350 to 2,500 nm at 50 nm intervals, sampled from the supplied raw source spectra.
+- 40 wavelength columns from 350 to 2,300 nm at 50 nm intervals, sampled from the supplied raw source spectra. The 2,311–2,500 nm tail is omitted because the raw file contains extreme outliers there that dominate the mean spectrum and PCA.
 - Site, country, date, side, quantity, source species label, and original sample ID retained as metadata.
 - `Record_ID` is `Site::Sample_ID`; this composite key is unique for the selected records. `Sample_ID` alone is not used as the record key.
 
