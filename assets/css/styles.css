@@ -1080,3 +1080,6 @@ html[data-theme="dark"] .followon-select{background:#202c24;border-color:#46574a
 html[data-theme="dark"] .followon-select>span,
 html[data-theme="dark"] .followon-select label{color:#d0ddd1}
 .results-section:not(.has-analysis){display:none!important}
+
+/* Output cards remain closed in markup until a successful analysis render opens them. */
+.output-card[hidden]{display:none!important;visibility:hidden!important}
