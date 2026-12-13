@@ -1799,7 +1799,7 @@ fig.savefig('pls_loadings.png', dpi=300, bbox_inches='tight')
     if(!hasRun&&!customJobRunning)$('#customPipelineSummary').textContent='Run a PLSR model first. Spectrology will then pass that run’s matched data and outputs to your script.';
   }
   async function initCustomPipeline(){
-    const drop=$('#customScriptDrop'),picker=$('#customScriptFile'),run=$('#runCustomPipeline');if(!drop||!picker||!run)return;
+    const drop=$('#customScriptDrop'),picker=$('#customScriptFile'),run=$('#runCustomPipeline'),starter=$('#loadStarterScript');if(!drop||!picker||!run)return;
     try{const response=await fetch('/api/health',{cache:'no-store'}),health=response.ok?await response.json():null;customLocalReady=health?.service==='spectrology-local'&&health?.custom_analysis_supported===true;}
     catch{customLocalReady=false;}
     const engine=$('#customEngineStatus');if(customLocalReady){engine.textContent='Spectrology Local is ready. Your script will use this computer’s Python environment.';engine.classList.add('is-ready');}
@@ -1811,6 +1811,18 @@ fig.savefig('pls_loadings.png', dpi=300, bbox_inches='tight')
       catch(error){customScriptSource='';customScriptName='';$('#customScriptName').textContent=`Could not read script: ${error.message}`;}
       updateCustomPipelineControls();
     };
+    starter?.addEventListener('click',async()=>{
+      starter.disabled=true;starter.textContent='Loading starter script…';
+      try{
+        const response=await fetch('custom-analysis/template.py',{cache:'no-cache'});
+        if(!response.ok)throw new Error(`HTTP ${response.status}`);
+        const source=await response.text();
+        await acceptScript(new File([source],'spectrology_starter.py',{type:'text/x-python'}));
+      }catch(error){
+        $('#customScriptName').textContent=`Could not load starter script: ${error.message}`;
+        $('#customPipelineState').textContent='SCRIPT LOAD FAILED';
+      }finally{starter.disabled=false;starter.textContent='↓ Load starter script';}
+    });
     drop.addEventListener('click',()=>picker.click());picker.addEventListener('change',event=>{acceptScript(event.target.files?.[0]);picker.value='';});
     ['dragenter','dragover'].forEach(type=>drop.addEventListener(type,event=>{event.preventDefault();event.stopPropagation();drop.classList.add('dragging');}));
     ['dragleave','drop'].forEach(type=>drop.addEventListener(type,event=>{event.preventDefault();event.stopPropagation();drop.classList.remove('dragging');}));
