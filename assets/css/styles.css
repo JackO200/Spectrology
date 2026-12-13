@@ -1024,3 +1024,29 @@ html[data-theme="dark"] .method-references a{color:#b8d7bb}
 .workflow-main>.input-grid>.upload-card>.try-proxy-link{margin-top:auto;padding-top:8px}
 .workflow-main>.input-grid>.upload-card>.upload-progress{flex:0 0 3px}
 @media(max-width:620px){.workflow-main>.input-grid>.upload-card{min-height:0}.workflow-main>.input-grid>.upload-card>.file-meta{flex:0 0 auto}}
+
+/* Let the long-form home-page content and live run labels wrap at their content width. */
+.section-heading{min-width:0;gap:12px;flex-wrap:wrap;align-items:flex-end}
+.section-heading>div{min-width:0;flex:1 1 260px}
+.section-heading>.mini-label{min-width:0;max-width:100%;white-space:normal;line-height:1.5;text-align:right;overflow-wrap:anywhere}
+.reading-section,.reading-method,.reading-carousel,.reading-viewport,.reading-grid#readingTrack{min-width:0;max-width:100%}
+.reading-grid#readingTrack>a{height:auto;min-width:0;white-space:normal;overflow-wrap:anywhere;word-break:normal}
+.reading-grid#readingTrack>a>*{min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:normal}
+.reading-grid#readingTrack b{display:block}
+.reading-counter{min-width:0;flex-wrap:wrap;line-height:1.5;overflow-wrap:anywhere}
+.reading-caveat{max-width:100%;overflow-wrap:anywhere;word-break:normal}
+.run-record{min-width:0;max-width:100%;flex-wrap:wrap}
+.run-record>div,.run-record>div>div{min-width:0;max-width:100%}
+.run-record p{white-space:normal;overflow-wrap:anywhere;word-break:normal}
+.run-record>button{white-space:normal;overflow-wrap:anywhere;text-align:center}
+.footer{min-width:0;flex-wrap:wrap;align-items:flex-start;gap:10px 20px;line-height:1.6}
+.footer>*{flex:1 1 220px;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.footer>a{text-align:right}
+@media(max-width:700px){
+  .section-heading{align-items:flex-start;flex-direction:column;gap:8px}
+  .section-heading>.mini-label{text-align:left}
+  .reading-grid#readingTrack>a{padding:14px}
+  .reading-counter{margin-left:36px;margin-right:0}
+  .footer>a{text-align:left}
+  .run-record>button{max-width:100%}
+}
