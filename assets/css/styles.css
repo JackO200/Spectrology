@@ -1067,3 +1067,4 @@ html[data-theme="dark"] .correlation-limit{background:#202c24;border-color:#5365
 html[data-theme="dark"] .followon-select{background:#202c24;border-color:#46574a;color:#c0cdc1}
 html[data-theme="dark"] .followon-select>span,
 html[data-theme="dark"] .followon-select label{color:#d0ddd1}
+.results-section:not(.has-analysis){display:none!important}
