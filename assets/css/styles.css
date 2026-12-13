@@ -995,3 +995,22 @@ html[data-theme="dark"] .method-references{color:#c2d0c4}
 html[data-theme="dark"] .method-references>span{color:#9fac9f}
 html[data-theme="dark"] .method-references a{color:#b8d7bb}
 @media(max-width:760px){.method-tag{display:none}.plsr-reasons{grid-template-columns:1fr}.reading-method .method-flow{align-items:stretch;flex-direction:column;gap:5px}.reading-method .method-flow i{transform:rotate(90deg)}}
+
+/* Global categorical group comparison: spectra, PCA, supervised score, and band ranks. */
+.group-analysis-card[hidden]{display:none}
+.group-analysis-card>p{max-width:1000px}
+.group-analysis-plots{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px}
+.group-analysis-plots>div,.group-analysis-stats>div{min-width:0;background:#fbfcfa;border:1px solid #edf0e9;border-radius:5px;padding:10px}
+.group-analysis-plots h4,.group-analysis-stats h4{font:600 12px var(--display);margin:2px 0 4px;color:#405448}
+.group-analysis-plots .plot-area{height:clamp(240px,28vw,340px);overflow-x:auto}
+.group-analysis-stats{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.group-analysis-stats p{font-size:11px;color:#718075;line-height:1.55;margin:6px 0}
+.group-table-scroll{max-width:100%;overflow:auto;margin-top:8px}
+.group-stats-table{border-collapse:collapse;width:100%;font-size:11px}
+.group-stats-table th,.group-stats-table td{border:1px solid #e2e8df;padding:6px 8px;text-align:right;white-space:nowrap}
+.group-stats-table th:first-child{text-align:left;position:sticky;left:0;background:#f2f5f0}
+.group-stats-table thead th{background:#edf2eb;color:#526257}
+@media(max-width:720px){.group-analysis-plots,.group-analysis-stats{grid-template-columns:1fr}.group-analysis-plots .plot-area{height:260px}}
+.group-legend{display:flex;flex-wrap:wrap;gap:6px 12px;padding:7px 2px 2px;color:#596a5d;font-size:10px}
+.group-legend span{display:inline-flex;align-items:center;gap:5px}
+.group-legend i{display:inline-block;width:9px;height:9px;border-radius:50%}

@@ -558,6 +558,106 @@ def _pairwise_group_transfer(
     return records
 
 
+def _group_spectral_analysis(x_raw: np.ndarray, labels: list[str], preprocess: str, seed: int) -> dict[str, Any]:
+    """Compare categorical groups with spectra, PCA, one-hot PLS-DA CV, and band ANOVA."""
+    classes = sorted(set(labels))
+    if len(classes) < 2:
+        raise ValueError("Grouped spectral comparison needs at least two distinct categories.")
+    if len(classes) > 50:
+        raise ValueError("Grouped spectral comparison supports at most 50 categories; combine rare levels first.")
+    counts = {label: labels.count(label) for label in classes}
+    means, deviations = [], []
+    for label in classes:
+        values = x_raw[np.asarray([value == label for value in labels])]
+        means.append(values.mean(axis=0).tolist())
+        deviations.append((values.std(axis=0, ddof=1) if len(values) > 1 else np.zeros(values.shape[1])).tolist())
+    centered = x_raw - x_raw.mean(axis=0, keepdims=True)
+    u, singular, _ = np.linalg.svd(centered, full_matrices=False)
+    scores = np.zeros((len(labels), 2), dtype=float)
+    axes = min(2, len(singular))
+    if axes:
+        scores[:, :axes] = u[:, :axes] * singular[:axes]
+    variance = singular ** 2
+    explained = (variance / variance.sum() if variance.sum() > 0 else variance).tolist()
+
+    grand = x_raw.mean(axis=0)
+    between = np.zeros(x_raw.shape[1], dtype=float)
+    within = np.zeros(x_raw.shape[1], dtype=float)
+    for label in classes:
+        group = x_raw[np.asarray([value == label for value in labels])]
+        between += len(group) * (group.mean(axis=0) - grand) ** 2
+        if len(group) > 1:
+            within += ((group - group.mean(axis=0)) ** 2).sum(axis=0)
+    df_between, df_within = len(classes) - 1, len(labels) - len(classes)
+    f_scores = (between / max(1, df_between)) / np.maximum(within / max(1, df_within), 1e-15)
+    top_bands = np.argsort(f_scores)[::-1][:min(20, len(f_scores))]
+
+    # Stratify folds across class labels so each held-out fold includes examples
+    # from common classes whenever replication allows it.
+    fold_count = min(5, min(counts.values()))
+    accuracy, confusion = None, [[0 for _ in classes] for _ in classes]
+    if fold_count >= 2 and len(labels) >= 6:
+        randomizer = random.Random(seed)
+        folds = [[] for _ in range(fold_count)]
+        for label in classes:
+            indices = [i for i, value in enumerate(labels) if value == label]
+            randomizer.shuffle(indices)
+            for position, index in enumerate(indices):
+                folds[position % fold_count].append(index)
+        predicted = [None] * len(labels)
+        one_hot = np.asarray([[1.0 if label == candidate else 0.0 for candidate in classes] for label in labels])
+        for held in folds:
+            if not held:
+                continue
+            train = [i for i in range(len(labels)) if i not in set(held)]
+            x_train, x_test = x_raw[train].copy(), x_raw[held].copy()
+            if preprocess == "snv" or preprocess == "vector":
+                x_train, x_test = _preprocess(x_train, preprocess), _preprocess(x_test, preprocess)
+            center = x_train.mean(axis=0) if preprocess == "center" else np.zeros(x_train.shape[1])
+            model = _fit_nipals(x_train - center, one_hot[train], min(5, len(train) - 1, x_raw.shape[1]))
+            estimates = _predict(model, x_test - center, model["components"])
+            for local, index in enumerate(held):
+                predicted[index] = classes[int(np.argmax(estimates[local]))]
+        if all(value is not None for value in predicted):
+            for actual, estimate in zip(labels, predicted):
+                confusion[classes.index(actual)][classes.index(estimate)] += 1
+            accuracy = sum(confusion[i][i] for i in range(len(classes))) / len(labels)
+    return {"column": "", "classes": classes, "counts": [counts[label] for label in classes],
+            "means": means, "standardDeviations": deviations, "scores": scores.tolist(),
+            "explainedVariance": explained[:2], "bandF": [float(f_scores[i]) for i in top_bands],
+            "bandIndexes": [int(i) for i in top_bands], "plsdaAccuracy": accuracy,
+            "plsdaFolds": fold_count if accuracy is not None else 0, "confusion": confusion,
+            "sampleCount": len(labels), "sampleLabels": labels, "sampleIds": []}
+
+
+def _run_group_only(payload: dict[str, Any]) -> dict[str, Any]:
+    spectra, traits, id_column = payload["spectra"], payload["traits"], payload["id"]
+    source = "x" if payload["group_analysis_column"].startswith("x::") else "y"
+    field = payload["group_analysis_column"][3:] if source == "x" else payload["group_analysis_column"]
+    x_columns = payload["x_columns"]
+    usable_x = [row for row in spectra["data"] if not _missing(row.get(id_column)) and
+                not any(_missing(row.get(column)) for column in [*x_columns, *([field] if source == "x" else [])])]
+    usable_y = [row for row in traits["data"] if not _missing(row.get(id_column)) and
+                not _missing(row.get(field) if source == "y" else row.get(id_column))]
+    x_map, duplicate_x = _id_map(usable_x, id_column)
+    y_map, duplicate_y = _id_map(usable_y, id_column)
+    duplicates = sorted(set(duplicate_x) | set(duplicate_y))
+    if duplicates:
+        raise ValueError("Repeated nonblank sample IDs: " + ", ".join(duplicates[:5]) + ".")
+    ids = [key for key in x_map if key in y_map]
+    if len(ids) < 5:
+        raise ValueError(f"Only {len(ids)} complete matched samples remain; at least 5 are needed.")
+    x_rows = [x_map[key] for key in ids]
+    group_rows = x_rows if source == "x" else [y_map[key] for key in ids]
+    labels = [str(row.get(field, "")).strip() for row in group_rows]
+    if len(set(labels)) < 2:
+        raise ValueError("The selected comparison trait needs at least two distinct groups.")
+    x_raw = _finite_matrix(x_rows, x_columns, "spectral")
+    grouped = _group_spectral_analysis(x_raw, labels, payload["preprocess"], int(payload["seed"]))
+    grouped["column"] = ("Spectral table · " if source == "x" else "") + field
+    grouped["sampleIds"] = ids
+    return {"groupOnly": True, "groupAnalysis": grouped, "ids": ids, "xCols": x_columns}
+
 def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | None = None) -> dict[str, Any]:
     """Align complete cases, fit PLSR across CV folds, select components, and return plots' data."""
     spectra = payload["spectra"]
@@ -566,13 +666,20 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     x_columns = payload["x_columns"]
     y_columns = payload["y_columns"]
     metadata_predictors = payload.get("metadata_predictors", [])
+    group_analysis_column = payload.get("group_analysis_column") or None
+    group_analysis_source = "x" if group_analysis_column and group_analysis_column.startswith("x::") else "y"
+    group_analysis_field = group_analysis_column[3:] if group_analysis_source == "x" else group_analysis_column
+    if payload.get("group_only"):
+        if not group_analysis_column:
+            raise ValueError("Choose a categorical trait before running a group-only comparison.")
+        return _run_group_only(payload)
     metadata_columns = [item["column"] for item in metadata_predictors]
     group_column = payload.get("group_column") or None
     group_source = "x" if group_column and group_column.startswith("x::") else "y"
     group_field = group_column[3:] if group_source == "x" else group_column
     group_label = f"Spectral table · {group_field}" if group_source == "x" else group_field
-    required_spectra = [id_column, *x_columns, *metadata_columns, *([group_field] if group_column and group_source == "x" else [])]
-    required_traits = [id_column, *y_columns, *([group_field] if group_column and group_source == "y" else [])]
+    required_spectra = [id_column, *x_columns, *metadata_columns, *([group_field] if group_column and group_source == "x" else []), *([group_analysis_field] if group_analysis_column and group_analysis_source == "x" else [])]
+    required_traits = [id_column, *y_columns, *([group_field] if group_column and group_source == "y" else []), *([group_analysis_field] if group_analysis_column and group_analysis_source == "y" else [])]
 
     blank_spectra_ids = sum(_missing(row.get(id_column)) for row in spectra["data"])
     blank_trait_ids = sum(_missing(row.get(id_column)) for row in traits["data"])
@@ -598,6 +705,10 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
         raise ValueError(f"Only {len(matched_ids)} complete matched sample IDs remain; at least 5 are needed.")
     x_rows = [spectra_by_id[key] for key in matched_ids]
     y_rows = [traits_by_id[key] for key in matched_ids]
+    group_analysis_rows = x_rows if group_analysis_source == "x" else y_rows
+    group_analysis_labels = ([str(row.get(group_analysis_field, "")).strip() for row in group_analysis_rows] if group_analysis_column else [])
+    if group_analysis_column and len(set(group_analysis_labels)) < 2:
+        raise ValueError("The selected comparison trait needs at least two distinct groups.")
     x_raw = _finite_matrix(x_rows, x_columns, "spectral")
     y = _finite_matrix(y_rows, y_columns, "response")
     metadata_raw, metadata_labels = _encode_metadata(x_rows, metadata_predictors)
@@ -785,6 +896,10 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     missing_matched = len(raw_matched - complete_matched)
 
     vip_enabled = bool(payload["vip_enabled"])
+    grouped_analysis = _group_spectral_analysis(x_raw, group_analysis_labels, payload["preprocess"], int(payload["seed"])) if group_analysis_column else None
+    if grouped_analysis:
+        grouped_analysis["column"] = f"Spectral table · {group_analysis_field}" if group_analysis_source == "x" else group_analysis_field
+        grouped_analysis["sampleIds"] = matched_ids
     return {
         "ids": matched_ids,
         "xCols": x_columns,
@@ -838,6 +953,7 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
         "vipScores": [_vip(final_model, index, predictor_count) for index in range(len(y_columns))] if vip_enabled else None,
         "correlationMatrix": correlation_matrix,
         "correlationEnabled": bool(payload.get("correlation_enabled")),
+        "groupAnalysis": grouped_analysis,
         "id": id_column,
     }
 `;
@@ -940,6 +1056,11 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     const opts=[...new Set([...(s?s.headers.filter(h=>!numeric(h)):[]),...(t?t.headers.filter(h=>!numeric(h)):[])].filter(Boolean))];
     opts.forEach(value=>sel.add(new Option(value,value)));if(opts.includes(prior))sel.value=prior;
     const id=sel.value||autoSharedId(s,t)||detectId(s)||detectId(t);
+    const analysisSelect=$('#groupAnalysisColumn'),analysisPrior=analysisSelect.value;analysisSelect.innerHTML='<option value="">Off · use standard trait analysis</option>';
+    const analysisOptions=[];
+    if(t)t.headers.filter(h=>h!==id&&t.data.some(row=>!isMissingValue(row[h]))&&metadataTypeHint(t,h)==='categorical').forEach(h=>analysisOptions.push({label:h,value:h}));
+    if(s){let bandHeaders=new Set();try{bandHeaders=new Set(bandAxis(s,id,$('#axisUnits').value).columns);}catch{}s.headers.filter(h=>h!==id&&!bandHeaders.has(h)&&s.data.some(row=>!isMissingValue(row[h]))&&metadataTypeHint(s,h)==='categorical').forEach(h=>analysisOptions.push({label:`Spectral table · ${h}`,value:`x::${h}`}));}
+    analysisOptions.forEach(option=>analysisSelect.add(new Option(option.label,option.value)));if(analysisOptions.some(option=>option.value===analysisPrior))analysisSelect.value=analysisPrior;
     const group=$('#groupColumn'),groupPrior=group.value;group.innerHTML='<option value="">No grouping · random split</option>';
     const groupOpts=t?t.headers.filter(h=>h!==id&&t.data.some(row=>row[h]!==''&&(!numeric(row[h])||/(species|taxon|group|site|plot|block|treatment)/i.test(h)))):[];
     groupOpts.forEach(value=>group.add(new Option(value,value)));if(groupOpts.includes(groupPrior))group.value=groupPrior;
@@ -976,7 +1097,7 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
   // Count rows containing NA-like markers for upload feedback; actual exclusion depends on selected model fields.
   function countRowsWithNAMarkers(table){return table.data.filter(row=>Object.values(row).some(isMissingMarker)).length;}
   function indexById(table,id){const map=new Map(),duplicates=new Set();let blank=0;for(const row of table.data){const key=idValue(row[id]);if(!key){blank++;continue;}if(map.has(key)){duplicates.add(key);continue;}map.set(key,row);}return {map,blank,duplicates:[...duplicates]};}
-  function completeSamples(ids,xCols,yCols,groupCol,sMap,tMap,metadataCols=[]){const groupSource=groupCol?.startsWith('x::')?'x':'y',groupName=groupSource==='x'?groupCol.slice(3):groupCol,missingX=ids.filter(key=>[...xCols,...metadataCols,...(groupSource==='x'&&groupName?[groupName]:[])].some(col=>isMissingValue(sMap.get(key)?.[col]))),missingY=ids.filter(key=>yCols.some(col=>isMissingValue(tMap.get(key)?.[col]))||(groupSource==='y'&&groupName&&isMissingValue(tMap.get(key)?.[groupName]))),removed=new Set([...missingX,...missingY]),usable=ids.filter(key=>!removed.has(key));const invalidX=xCols.filter(col=>usable.some(key=>!numeric(sMap.get(key)?.[col]))),invalidY=yCols.filter(col=>usable.some(key=>!numeric(tMap.get(key)?.[col])));return {ids:usable,removed:removed.size,missingX:missingX.length,missingY:missingY.length,invalidX,invalidY};}
+  function completeSamples(ids,xCols,yCols,groupCol,sMap,tMap,metadataCols=[],analysisCol=""){const analysisSource=analysisCol?.startsWith("x::")?"x":"y",analysisName=analysisSource==="x"?analysisCol.slice(3):analysisCol,groupSource=groupCol?.startsWith('x::')?'x':'y',groupName=groupSource==='x'?groupCol.slice(3):groupCol,missingX=ids.filter(key=>[...xCols,...metadataCols,...(groupSource==='x'&&groupName?[groupName]:[]),...(analysisCol&&analysisSource==='x'?[analysisName]:[])].some(col=>isMissingValue(sMap.get(key)?.[col]))),missingY=ids.filter(key=>yCols.some(col=>isMissingValue(tMap.get(key)?.[col]))||(groupSource==='y'&&groupName&&isMissingValue(tMap.get(key)?.[groupName]))||(analysisCol&&analysisSource==='y'&&isMissingValue(tMap.get(key)?.[analysisName]))),removed=new Set([...missingX,...missingY]),usable=ids.filter(key=>!removed.has(key));const invalidX=xCols.filter(col=>usable.some(key=>!numeric(sMap.get(key)?.[col]))),invalidY=yCols.filter(col=>usable.some(key=>!numeric(tMap.get(key)?.[col])));return {ids:usable,removed:removed.size,missingX:missingX.length,missingY:missingY.length,invalidX,invalidY};}
   function selectedResponses(id){const select=$('#responseColumns');return select?[...select.querySelectorAll('input[type="checkbox"]:checked')].map(input=>input.value).filter(h=>h!==id):[];}
   function selectedResponseUnits(){const fields=[...($('#responseColumns')?.querySelectorAll('.response-unit')||[])];fields.forEach(field=>{state.responseUnits[field.dataset.response]=field.value.trim();});return Object.fromEntries(fields.filter(field=>field.closest('.response-option')?.querySelector('input[type="checkbox"]')?.checked).map(field=>[field.dataset.response,field.value.trim()]));}
   function headerUnit(header){const match=String(header).match(/[\[(]\s*([^\)\]]+?)\s*[\])]/);return match?.[1]?.trim()||'';}
@@ -988,22 +1109,23 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     const id=$('#idColumn').value||autoSharedId(s,t);
     if(!id||!s.headers.includes(id)||!t.headers.includes(id))return {ready:false,message:'Files loaded, but no shared sample ID column is selected. Choose a column present in both files.'};
     let axis;try{axis=bandAxis(s,id,$('#axisUnits').value);}catch(error){return {ready:false,message:`Files loaded · ${error.message}`};}
-    const yCols=selectedResponses(id);if(!yCols.length)return {ready:false,message:'Choose at least one numeric response variable to model.'};
-    const groupCol=$('#groupColumn').value,metadata=selectedMetadataPredictors(),metadataCols=metadata.map(item=>item.column);
-    const groupSource=groupCol?.startsWith('x::')?'x':'y',groupName=groupSource==='x'?groupCol.slice(3):groupCol;
-    const usableS={...s,data:s.data.filter(row=>[id,...axis.columns,...metadataCols,...(groupSource==='x'&&groupName?[groupName]:[])].every(col=>!isMissingValue(row[col])))},usableT={...t,data:t.data.filter(row=>[id,...yCols,...(groupSource==='y'&&groupName?[groupName]:[])].every(col=>!isMissingValue(row[col])))};
+    const yCols=selectedResponses(id),analysisCol=$('#groupAnalysisColumn')?.value||'';if(!yCols.length&&!analysisCol)return {ready:false,message:'Choose a numeric response for PLSR, or select a categorical trait for grouped spectral comparison.'};
+    const groupCol=yCols.length?$('#groupColumn').value:'',metadata=yCols.length?selectedMetadataPredictors():[],metadataCols=metadata.map(item=>item.column);
+    const groupSource=groupCol?.startsWith('x::')?'x':'y',groupName=groupSource==='x'?groupCol.slice(3):groupCol,analysisSource=analysisCol.startsWith('x::')?'x':'y',analysisName=analysisSource==='x'?analysisCol.slice(3):analysisCol;
+    const usableS={...s,data:s.data.filter(row=>[id,...axis.columns,...metadataCols,...(groupSource==='x'&&groupName?[groupName]:[]),...(analysisCol&&analysisSource==='x'?[analysisName]:[])].every(col=>!isMissingValue(row[col])))},usableT={...t,data:t.data.filter(row=>[id,...yCols,...(groupSource==='y'&&groupName?[groupName]:[]),...(analysisCol&&analysisSource==='y'?[analysisName]:[])].every(col=>!isMissingValue(row[col])))};
     const sx=indexById(usableS,id),ty=indexById(usableT,id),sMap=sx.map,tMap=ty.map;
     if(sx.duplicates.length||ty.duplicates.length){const duplicates=[...sx.duplicates,...ty.duplicates];return {ready:false,message:`Repeated nonblank IDs in “${id}” after selected-field missing-value exclusions (${duplicates.slice(0,3).join(', ')}${duplicates.length>3?'…':''}). Resolve these repeated IDs before modeling.`};}
     const ids=[...sMap.keys()].filter(key=>tMap.has(key));
     if(ids.length<5)return {ready:false,message:`Files loaded · only ${ids.length} matching sample IDs. Check the selected ID column; at least 5 matches are needed.`};
-    const complete=completeSamples(ids,axis.columns,yCols,groupCol,sMap,tMap,metadataCols);
+    const complete=completeSamples(ids,axis.columns,yCols,groupCol,sMap,tMap,metadataCols,analysisCol);
     if(complete.invalidX.length||complete.invalidY.length)return {ready:false,message:`Files loaded · nonnumeric values found in ${complete.invalidX.length} spectral bands and ${complete.invalidY.length} response columns after excluding missing-value rows. Correct these values before modeling.`};
     const invalidMetadata=metadata.filter(item=>item.kind==='numeric'&&complete.ids.some(key=>!numeric(sMap.get(key)?.[item.column])));
     if(invalidMetadata.length)return {ready:false,message:`Selected numeric predictor${invalidMetadata.length===1?'':'s'} ${invalidMetadata.map(item=>`“${item.column}”`).join(', ')} contain nonnumeric values. Change ${invalidMetadata.length===1?'its':'their'} encoding to categorical or correct the data.`};
     const highCardinality=metadata.filter(item=>item.kind==='categorical'&&new Set(complete.ids.map(key=>String(sMap.get(key)?.[item.column]??'').trim())).size>250);
     if(highCardinality.length)return {ready:false,message:`Categorical predictor${highCardinality.length===1?'':'s'} ${highCardinality.map(item=>`“${item.column}”`).join(', ')} exceed the 250-level encoding limit. Recode or omit ${highCardinality.length===1?'that field':'those fields'} before fitting.`};
     if(complete.ids.length<5)return {ready:false,message:`Only ${complete.ids.length} complete matched samples remain after excluding ${complete.removed} rows with NA/blank required values. At least 5 are needed.`};
-    if($('#transferMode').value==='pairwise'){
+    if(analysisCol){const source=analysisSource==='x'?sMap:tMap,levels=new Set(complete.ids.map(key=>String(source.get(key)?.[analysisName]??'').trim()));if(levels.size<2)return {ready:false,message:`The selected comparison trait “${analysisName}” needs at least two distinct groups.`};if(levels.size>50)return {ready:false,message:`The selected comparison trait has ${levels.size} groups; the limit is 50. Combine rare levels first.`};}
+    if(yCols.length&&$('#transferMode').value==='pairwise'){
       if(!groupCol)return {ready:false,message:'Pairwise transfer selected · choose a grouping column such as site, species, or treatment.'};
       if(metadataCols.includes(groupName))return {ready:false,message:`Remove “${groupName}” from additional predictors before using it as the transfer grouping field.`};
       const groups=new Set(complete.ids.map(key=>String((groupSource==='x'?sMap:tMap).get(key)?.[groupName]??'').trim()));
@@ -1017,7 +1139,7 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     const blankNote=sx.blank||ty.blank?` · excluded ${sx.blank} spectra and ${ty.blank} response rows with blank IDs`:'';
     const missingX=s.data.length-usableS.data.length,missingY=t.data.length-usableT.data.length,missingNote=missingX||missingY?` · excluded source rows missing selected fields (${missingX} spectra, ${missingY} responses)`:'';
     const metadataNote=metadata.length?` · ${metadata.length} additional predictor${metadata.length===1?'':'s'}`:'';
-    return {ready:true,message:`Ready · ${complete.ids.length} complete matched samples · ${axis.columns.length} bands${metadataNote} · ${yCols.length} selected response${yCols.length===1?'':'s'} · ID: ${id}${blankNote}${missingNote}`};
+    return {ready:true,message:`Ready · ${complete.ids.length} complete matched samples · ${axis.columns.length} bands${analysisCol?` · compare groups by ${analysisName}`:''}${yCols.length?` · ${yCols.length} selected response${yCols.length===1?'':'s'}`:' · group comparison only'} · ID: ${id}${metadataNote}${blankNote}${missingNote}`};
   }
   // Synchronize readiness messages, progress feedback, and the Run button state.
   function updateRunState(){
@@ -1033,7 +1155,7 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     $('#statusText').textContent=state.result?'Analysis complete':loading?'Reading your file…':check.message;
     $('#statusLabel').textContent=state.result?'COMPLETE':loading?'LOADING':check.ready?'READY':s&&t?'CHECK INPUTS':s||t?'1 OF 2 FILES':'NOT STARTED';
     const progress=state.result||check.ready?100:loading?42:s&&t?70:s||t?50:0;$('#statusProgress').style.width=`${progress}%`;$('#statusProgress').parentElement.setAttribute('aria-valuenow',String(progress));
-    updateRunState();
+    updateRunState();$('#addBatchItem').disabled=!check.ready||!selectedResponses($('#idColumn').value||autoSharedId(state.spectra,state.traits)).length||Boolean(state.batchProgress);
   }
   // File picker and drag/drop upload path. FileReader avoids sending data to a server.
   function fileText(file,onProgress){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onprogress=e=>{if(e.lengthComputable)onProgress(Math.round(e.loaded/e.total*100));};reader.onload=()=>{try{const bytes=new Uint8Array(reader.result),encoding=bytes[0]===0xff&&bytes[1]===0xfe?'utf-16le':bytes[0]===0xfe&&bytes[1]===0xff?'utf-16be':'utf-8';resolve(new TextDecoder(encoding).decode(bytes));}catch(error){reject(new Error(`Could not decode this text file (${error.message}). Export it as UTF-8 CSV and try again.`));}};reader.onerror=()=>reject(new Error('The browser could not read this file. Try choosing it again.'));reader.onabort=()=>reject(new Error('File reading was cancelled.'));reader.readAsArrayBuffer(file);});}
@@ -1217,9 +1339,9 @@ json.dumps(result, allow_nan=False)
   function captureRunConfig(){
     const readiness=inspectInputs();if(!readiness.ready)throw new Error(readiness.message);
     const id=$('#idColumn').value||autoSharedId(state.spectra,state.traits),xAxis=bandAxis(state.spectra,id,$('#axisUnits').value),yCols=selectedResponses(id);
-    if(!yCols.length)throw new Error('Select at least one response variable before adding this pair.');
+    if(!yCols.length&&!$('#groupAnalysisColumn').value)throw new Error('Select a numeric response for PLSR or a categorical trait for group comparison.');
     return {spectra:state.spectra,traits:state.traits,files:{...state.files},sourceFiles:{...state.inputFiles},uploadState:{...state.uploadState},
-      id,xAxis,yCols,responseUnits:selectedResponseUnits(),groupCol:$('#groupColumn').value||null,metadataPredictors:selectedMetadataPredictors(),
+      id,xAxis,yCols,responseUnits:selectedResponseUnits(),groupAnalysisColumn:$('#groupAnalysisColumn').value||null,groupCol:yCols.length?($('#groupColumn').value||null):null,metadataPredictors:yCols.length?selectedMetadataPredictors():[],
       pairwiseTransferEnabled:$('#transferMode').value==='pairwise',transferStrataColumn:$('#transferStrata').value||null,transferInnerGroupColumn:$('#transferInnerGroup').value||null,
       preprocess:$('#preprocess').value,responseStandardize:$('#responseScaling').value==='standardize',validation:$('#validation').value,folds:Number($('#folds').value),
       repeats:Number($('#repeats').value),components:Number($('#components').value),seed:2026,
@@ -1231,7 +1353,7 @@ json.dumps(result, allow_nan=False)
     const config=runConfig||captureRunConfig();state.activeRunConfig=config;
     const {spectra,traits,id,xAxis,yCols,groupCol,metadataPredictors}=config;
     const payload={spectra,traits,id,x_columns:xAxis.columns,y_columns:yCols,
-      metadata_predictors:metadataPredictors,group_column:groupCol,preprocess:config.preprocess,response_standardize:config.responseStandardize,validation:config.validation,
+      metadata_predictors:metadataPredictors,group_column:groupCol,group_analysis_column:config.groupAnalysisColumn,group_only:!yCols.length,preprocess:config.preprocess,response_standardize:config.responseStandardize,validation:config.validation,
       folds:config.folds,repeats:config.repeats,components:config.components,seed:config.seed,
       vip_enabled:config.vipEnabled,heatmap_enabled:config.heatmapEnabled,correlation_enabled:config.correlationEnabled,
       pairwise_transfer_enabled:config.pairwiseTransferEnabled,transfer_strata_column:config.transferStrataColumn,transfer_inner_group_column:config.transferInnerGroupColumn};
@@ -1250,7 +1372,7 @@ json.dumps(result, allow_nan=False)
         worker.removeEventListener('message',onMessage);worker.removeEventListener('error',onWorkerError);
         if(message.type==='error'){reject(new Error(message.message));return;}
         if(message.type!=='result'){reject(new Error('The Python analysis worker returned an unexpected response.'));return;}
-        const result=message.result;result.xAxis=xAxis;result.responseUnits=config.responseUnits||{};state.result=result;render(result);resolve(result);
+        const result=message.result;result.xAxis=xAxis;result.responseUnits=config.responseUnits||{};if(result.groupOnly){result.groupAnalysis.sampleIds=result.ids;state.result=result;render(result);resolve(result);return;}state.result=result;render(result);resolve(result);
       };
       worker.addEventListener('message',onMessage);worker.addEventListener('error',onWorkerError,{once:true});
       worker.postMessage({type:'run',payload});
@@ -1287,13 +1409,25 @@ json.dumps(result, allow_nan=False)
     const ordered=samples.slice().sort((a,b)=>b.novelty_ratio-a.novelty_ratio).slice(0,30);
     host.innerHTML=`<div class="applicability-table-scroll"><table class="transfer-matrix-table applicability-table"><thead><tr><th scope="col">Sample ID</th><th scope="col">Novelty ratio</th><th scope="col">PLS score distance / limit</th><th scope="col">Q residual / limit</th><th scope="col">Screen</th></tr></thead><tbody>${ordered.map(item=>`<tr><th scope="row" title="${esc(item.sample_id)}">${esc(item.sample_id)}</th><td>${fmt(item.novelty_ratio,3)}</td><td>${fmt(item.t2_ratio,3)}</td><td>${fmt(item.q_residual_ratio,3)}</td><td>${item.novelty_ratio>1?'Beyond reference':'Within reference'}</td></tr>`).join('')}</tbody></table></div>`;
   }
+  function renderGroupOnly(r){
+    $('#results').hidden=false;
+    $('#results').querySelectorAll(':scope > *').forEach(node=>{node.hidden=!(node.matches('.results-header')||node.id==='groupAnalysisCard');});
+    $('.results-actions').hidden=true;
+    $('#resultSummary').textContent=r.ids.length+' matched samples · grouped spectral comparison only';
+    $('#customAnalysis').hidden=true;
+    renderGroupAnalysis(r);
+    $('#groupAnalysisCard').scrollIntoView({behavior:'smooth',block:'start'});
+  }
   function render(r){
+    if(r.groupOnly){renderGroupOnly(r);return;}
+    $('#results').querySelectorAll(':scope > *').forEach(node=>{if(node.id!=='groupAnalysisCard')node.hidden=false;});
+    $('.results-actions').hidden=false;
     if(!customJobRunning){customDownloadUrl='';$('#customPipelineResults').hidden=true;$('#customPipelineLogDetails').hidden=true;$('#customPipelineProgress').hidden=true;$('#customPipelineState').textContent=customScriptSource?'SCRIPT READY':'READY WHEN SCRIPT SELECTED';$('#customPipelineSummary').textContent='PLSR complete. Select a script that reads the named Spectrology inputs and writes results to its output directory.';}
     $('#results').hidden=false;
     const mappingModelButton=$('#downloadMappingModel'),mappingPackageButton=$('#downloadMappingPackage');if(mappingModelButton){mappingModelButton.disabled=Boolean(r.metadataPredictors?.length);mappingModelButton.title=r.metadataPredictors?.length?'Mapping models cannot contain additional field-level predictors.':'Save coefficients, preprocessing, response labels, and spectral-axis metadata for full-resolution local raster mapping.';}if(mappingPackageButton){mappingPackageButton.disabled=Boolean(r.metadataPredictors?.length);mappingPackageButton.title=r.metadataPredictors?.length?'Local raster mapping requires a spectral-only calibration.':'Export model, band catalog, matched calibration matrix, and run record for the local raster mapper.';}
       $('#resultSummary').textContent=`${r.joined} matched samples · ${r.xCols.length} bands · ${r.xAxis.domains.join(' / ')} · nested ${r.validation==='loo'?(r.cvGroupCol?'leave-one-group-out':'leave-one-out'):(r.cvGroupCol?'repeated '+r.folds+'-fold grouped CV':'repeated '+r.folds+'-fold CV')}${r.pairwiseTransferEnabled?' · pairwise transfer assessment':''} · ${r.bestComp} final components${r.metadataPredictors?.length?` · ${r.metadataPredictors.length} additional predictors`:''}${r.applicability?' · spectral-domain reference ready':''}`;
     const trait=$('#traitSelect');trait.innerHTML=r.yCols.map((name,i)=>`<option value="${i}">${esc(name)}${r.responseUnits?.[name]?` (${esc(r.responseUnits[name])})`:''}</option>`).join('');trait.onchange=()=>{renderTrait(r,Number(trait.value));drawPairwiseTransfer(r);};
-    drawLoadings(r);renderTrait(r,0);
+    drawLoadings(r);renderTrait(r,0);renderGroupAnalysis(r);
     drawPairwiseTransfer(r);
     renderApplicabilityDiagnostics(r);
     $('.correlation-card').hidden=!r.correlationEnabled;$('.heatmap-card').hidden=!r.heatmapEnabled;$('.vip-card').hidden=!r.vipEnabled;
@@ -1306,6 +1440,7 @@ json.dumps(result, allow_nan=False)
     setNotice(warnings.join(' '));$('#validationNotice').className='notice';updateStatus();if(!state.batchProgress)$('#results').scrollIntoView({behavior:'smooth',block:'start'});
     const custom=$('#customAnalysis');custom.hidden=false;custom.classList.remove('custom-reveal');requestAnimationFrame(()=>custom.classList.add('custom-reveal'));
     state.manifest={app:'Spectrology Spectral Ecology Workbench',version:'0.1.0',created_at:new Date().toISOString(),software:{analysis:'Embedded Python NIPALS PLSR via Pyodide',pyodide:'0.29.5',browser:navigator.userAgent,source_file:'assets/js/app.js'},input_files:state.files,alignment:{id_column:r.id,matched_samples:r.joined,unmatched_spectra:r.unmatchedX,unmatched_responses:r.unmatchedY,blank_id_spectra:r.blankIdX,blank_id_responses:r.blankIdY,missing_value_samples_removed:r.missingSamples,missing_value_spectra_rows_excluded:r.missingX,missing_value_response_rows_excluded:r.missingY,na_marker_rows_detected_spectra:naSpectra,na_marker_rows_detected_responses:naTraits},settings:{method:'PLSR NIPALS, multiresponse',selected_responses:r.selectedResponses,response_units:r.responseUnits||{},signal_measure:state.activeRunConfig?.signalMeasure||$('#signalMeasure').value,signal_unit:state.activeRunConfig?.signalUnit??($('#signalUnit').value||null),validation:r.validation,performance_validation:r.evaluationValidation,outer_fold_selected_components:r.outerComponentCounts,group_column:r.groupCol||null,group_column_key:r.groupColumnKey||null,cross_validation_group_column:r.cvGroupCol||null,experimental_setup:{pairwise_group_transfer:r.pairwiseTransferEnabled,transfer_group_column:r.pairwiseTransferEnabled?r.groupCol:null,transfer_group_column_key:r.pairwiseTransferEnabled?r.groupColumnKey:null,breakdown_column:r.transferStrataColumn||null,breakdown_column_key:r.transferStrataKey||null,within_source_component_group_column:r.transferInnerGroupColumn||null,within_source_component_group_column_key:r.transferInnerGroupKey||null,final_model_fit:'all complete matched samples'},folds:r.folds,repeats:r.repeats,seed:r.seed,maximum_components:state.activeRunConfig?.components??Number($('#components').value),selected_components:r.bestComp,preprocessing:r.preprocess,additional_predictors:r.metadataPredictors.map(item=>({column:item.column,encoding:item.kind})),follow_on_analyses:{wold_style_vip:r.vipEnabled,prediction_heatmap:r.heatmapEnabled,spectral_trait_correlation_matrix:r.correlationEnabled,correlation_test:'two-sided Pearson, nominal p-values unadjusted for multiple comparisons'},selection_metric:'mean response-standardized RMSE across responses',response_scaling:state.activeRunConfig?.responseStandardize?'training-fold z-score for fitting; outputs inverse-transformed to original units':'raw response values',reported_r2:'predictive R2 = 1 - SSE/SST on nested held-out predictions; Pearson correlation is reported separately'},spectral_axis:{unit:r.xAxis.unit,label:r.xAxis.axisLabel,range:[Math.min(...r.xAxis.values),Math.max(...r.xAxis.values)],domains:r.xAxis.domains},dimensions:{samples:r.joined,spectral_bands:r.xCols.length,responses:r.yCols,additional_predictor_columns:r.metadataLabels.length,additional_predictor_features:r.metadataLabels,model_predictors:r.predictorLabels.length},metrics:Object.fromEntries(r.yCols.map((k,i)=>[k,{...r.metrics[i],unit:r.responseUnits?.[k]||null}])),notes:['Performance metrics use nested validation: outer held-out folds are scored after component count is selected using inner folds. Component diagnostic scores use repeated CV on the complete dataset and are not independent performance estimates.',r.cvGroupCol?`Nested validation kept ${r.cvGroupCol} groups intact.`:r.pairwiseTransferEnabled?`Nested performance validation used sample-level folds; directed pairwise transfer separately held out each ${r.groupCol} source/target pair.`:'Folds were randomly assigned without grouping by plot, site, campaign, or acquisition.','Pearson heatmap p-values are nominal and unadjusted for multiple comparisons; interpret as exploratory.',...(r.pairwiseTransferEnabled?['Pairwise transfer fits each source group only, selects components within that source, evaluates each other target group, and then fits the final production model on all complete matched samples. Spectral and trait shifts are standardized descriptive diagnostics; transfer RMSE gap is not a causal estimate of concept shift.']:[]),r.metadataPredictors.length?'Selected non-spectral fields were encoded as numeric columns or one-hot categorical levels; auxiliary predictors were standardized using each training fold.':'No additional non-spectral predictors were selected.','Rows with missing values in unused columns are retained; only fields selected for the run determine complete-case exclusions.','Response units are supplied by the user or inferred from the response header and are not independently validated.','Browser app; files were processed locally.']};state.manifest.spatial_mapping={enabled:false,status:'not run'};
+    state.manifest.grouped_spectral_comparison=r.groupAnalysis?{enabled:true,group_column:r.groupAnalysis.column,groups:Object.fromEntries(r.groupAnalysis.classes.map((name,index)=>[name,r.groupAnalysis.counts[index]])),pca_method:"centered raw-spectrum PCA",pls_da:{folds:r.groupAnalysis.plsdaFolds,accuracy:r.groupAnalysis.plsdaAccuracy,split:"stratified sample-level folds"},band_test:"one-way ANOVA F statistic by spectral band; nominal, unadjusted"}:{enabled:false};
     state.manifest.applicability_domain=r.applicability?{available:true,method:r.applicability.method,reference_percentile:r.applicability.reference_percentile,reference_samples:r.applicability.reference_samples,t2_limit:r.applicability.t2_limit,q_residual_limit:r.applicability.q_residual_limit,interpretation:'Spectral novelty diagnostic only; values above the normalized reference envelope do not represent probabilities, prediction intervals, or guaranteed model failure.'}:{available:false,reason:'Not available for this model design.'};
     updateCustomPipelineControls();
   }
@@ -1373,6 +1508,32 @@ json.dumps(result, allow_nan=False)
     html+=`<text x="${(pad.l+w-pad.r)/2}" y="${h-13}" text-anchor="middle" font-size="${Math.min(11,axisFont+1)}" fill="#58695c">Observed (${esc(responseUnit)})</text><text transform="translate(15 ${(pad.t+h-pad.b)/2}) rotate(-90)" text-anchor="middle" font-size="${Math.min(11,axisFont+1)}" fill="#58695c">Predicted (${esc(responseUnit)})</text></svg>`;$('#scatterPlot').innerHTML=html;
     if(r.vipEnabled)drawVIP(r,j);drawSpectrum(r,j);if(r.heatmapEnabled)drawPredictionHeatmap(r,j);
   }
+
+  function renderGroupAnalysis(r){
+    const card=$('#groupAnalysisCard'),a=r.groupAnalysis;
+    card.hidden=!a;if(!a)return;
+    $('#groupAnalysisTitle').textContent='Spectra by '+a.column;
+    $('#groupAnalysisSummary').textContent=a.sampleCount+' matched samples across '+a.classes.length+' groups: '+a.classes.map((name,i)=>name+' (n='+a.counts[i]+')').join(' · ')+'. Grouped curves show raw spectral means and ±1 SD.';
+    const palette=a.classes.map((_,i)=>'hsl('+Math.round(i*360/a.classes.length)+',38%,38%)');
+    const w0=plotDimensions('#groupSpectrumPlot',720,300),w=w0.w,h=w0.h,p={l:72,r:22,t:22,b:52},waves=r.xAxis.values;
+    const mins=a.means.map((m,g)=>m.map((v,i)=>v-a.standardDeviations[g][i])),maxs=a.means.map((m,g)=>m.map((v,i)=>v+a.standardDeviations[g][i]));
+    let ymin=Math.min(...mins.flat()),ymax=Math.max(...maxs.flat()),yr=ymax-ymin||1;ymin-=yr*.06;ymax+=yr*.06;
+    const xmin=Math.min(...waves),xmax=Math.max(...waves),x=v=>p.l+(v-xmin)/(xmax-xmin||1)*(w-p.l-p.r),y=v=>h-p.b-(v-ymin)/(ymax-ymin)*(h-p.t-p.b),xt=niceTicks(xmin,xmax,5),yt=niceTicks(ymin,ymax,5),order=waves.map((_,i)=>i).sort((i,j)=>waves[i]-waves[j]);
+    let svg='<svg viewBox="0 0 '+w+' '+h+'" role="img" aria-label="Group mean spectra by '+esc(a.column)+'"><line x1="'+p.l+'" y1="'+(h-p.b)+'" x2="'+(w-p.r)+'" y2="'+(h-p.b)+'" stroke="#68786e"/><line x1="'+p.l+'" y1="'+p.t+'" x2="'+p.l+'" y2="'+(h-p.b)+'" stroke="#68786e"/>';
+    yt.forEach(v=>svg+='<line x1="'+p.l+'" y1="'+y(v)+'" x2="'+(w-p.r)+'" y2="'+y(v)+'" stroke="#e8ece6"/><text x="'+(p.l-7)+'" y="'+(y(v)+3)+'" text-anchor="end" font-size="9" fill="#718075">'+fmtCompact(v)+'</text>');
+    xt.forEach(v=>svg+='<text x="'+x(v)+'" y="'+(h-p.b+16)+'" text-anchor="middle" font-size="9" fill="#718075">'+fmtCompact(v)+'</text>');
+    a.classes.forEach((label,g)=>{const color=palette[g%palette.length],mean=a.means[g],sd=a.standardDeviations[g],upper=order.map(i=>x(waves[i])+','+y(mean[i]+sd[i])).join(' '),low=order.slice().reverse().map(i=>x(waves[i])+','+y(mean[i]-sd[i])).join(' '),line=order.map(i=>x(waves[i])+','+y(mean[i])).join(' ');svg+='<polygon points="'+upper+' '+low+'" fill="'+color+'" fill-opacity=".10"/><polyline points="'+line+'" fill="none" stroke="'+color+'" stroke-width="2"/>';});
+    svg+='<text x="'+((p.l+w-p.r)/2)+'" y="'+(h-10)+'" text-anchor="middle" font-size="10" fill="#58695c">'+esc(r.xAxis.axisLabel)+'</text><text transform="translate(14 '+((p.t+h-p.b)/2)+') rotate(-90)" text-anchor="middle" font-size="10" fill="#58695c">'+esc(state.activeRunConfig?.signalMeasure||'Signal')+'</text></svg>';
+    $('#groupSpectrumPlot').innerHTML=svg;$('#groupLegend').innerHTML=a.classes.map((label,g)=>'<span><i style="background:'+palette[g]+'"></i>'+esc(label)+' · n='+a.counts[g]+'</span>').join('');
+    const sz=plotDimensions('#groupPcaPlot',720,300),pw=sz.w,ph=sz.h,q={l:62,r:20,t:22,b:48},xs=a.scores.map(v=>v[0]),ys=a.scores.map(v=>v[1]),xlo=Math.min(...xs),xhi=Math.max(...xs),ylo=Math.min(...ys),yhi=Math.max(...ys),xspan=xhi-xlo||1,yspan=yhi-ylo||1,px=v=>q.l+(v-(xlo-xspan*.08))/(xspan*1.16)*(pw-q.l-q.r),py=v=>ph-q.b-(v-(ylo-yspan*.08))/(yspan*1.16)*(ph-q.t-q.b);
+    let psvg='<svg viewBox="0 0 '+pw+' '+ph+'" role="img" aria-label="PCA scores colored by '+esc(a.column)+'"><line x1="'+q.l+'" y1="'+(ph-q.b)+'" x2="'+(pw-q.r)+'" y2="'+(ph-q.b)+'" stroke="#68786e"/><line x1="'+q.l+'" y1="'+q.t+'" x2="'+q.l+'" y2="'+(ph-q.b)+'" stroke="#68786e"/>';
+    a.scores.forEach((score,i)=>{const g=a.classes.indexOf(a.sampleLabels[i]);psvg+='<circle cx="'+px(score[0])+'" cy="'+py(score[1])+'" r="4" fill="'+palette[g%palette.length]+'" fill-opacity=".76"><title>'+esc(a.sampleIds[i])+' · '+esc(a.sampleLabels[i])+'</title></circle>';});
+    psvg+='<text x="'+((q.l+pw-q.r)/2)+'" y="'+(ph-10)+'" text-anchor="middle" font-size="10" fill="#58695c">PC1 · '+fmt((a.explainedVariance[0]||0)*100,1)+'%</text><text transform="translate(14 '+((q.t+ph-q.b)/2)+') rotate(-90)" text-anchor="middle" font-size="10" fill="#58695c">PC2 · '+fmt((a.explainedVariance[1]||0)*100,1)+'%</text>';
+    psvg+='</svg>';$('#groupPcaPlot').innerHTML=psvg;
+    const accuracy=a.plsdaAccuracy==null?'PLS-DA cross-validation unavailable · at least two samples per group and six total are needed.':'PLS-DA sample-level '+a.plsdaFolds+'-fold cross-validated accuracy: <b>'+fmt(a.plsdaAccuracy*100,1)+'%</b> ('+Math.round(a.plsdaAccuracy*a.sampleCount)+'/'+a.sampleCount+' correct).';
+    $('#plsdaSummary').innerHTML='<h4>Supervised group separation</h4><p>'+accuracy+'</p>'+(a.plsdaAccuracy==null?'':'<p>Confusion counts, rows = observed and columns = predicted:</p><div class="group-table-scroll"><table class="group-stats-table"><thead><tr><th>Observed / predicted</th>'+a.classes.map(name=>'<th>'+esc(name)+'</th>').join('')+'</tr></thead><tbody>'+a.classes.map((name,i)=>'<tr><th>'+esc(name)+'</th>'+a.confusion[i].map(value=>'<td>'+value+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>');
+    const ranked=a.bandIndexes.map((index,i)=>({index:index,f:a.bandF[i]}));$('#bandAnova').innerHTML='<h4>Between-group spectral differences</h4><p>Highest one-way ANOVA F scores by band</p><div class="group-table-scroll"><table class="group-stats-table"><thead><tr><th>Band</th><th>'+esc(axisUnitLabel(r.xAxis.unit))+'</th><th>F score</th></tr></thead><tbody>'+ranked.map(item=>'<tr><th>'+esc(r.xCols[item.index])+'</th><td>'+fmtCompact(r.xAxis.values[item.index])+'</td><td>'+fmt(item.f,2)+'</td></tr>').join('')+'</tbody></table></div>';
+  }
   function niceTicks(min,max,count=5){const span=max-min||1,rough=span/Math.max(1,count-1),power=10**Math.floor(Math.log10(rough)),scaled=rough/power,step=(scaled<1.5?1:scaled<3.5?2:scaled<7.5?5:10)*power,start=Math.ceil(min/step)*step,ticks=[];for(let t=start;t<=max+step*1e-8&&ticks.length<20;t+=step)ticks.push(t);return ticks.length?ticks:[min,max];}
 
   function axisUnitLabel(unit){return unit==='nm'?'nm':unit==='um'?'µm':unit==='cm1'?'cm⁻¹':'band';}
@@ -1412,9 +1573,9 @@ json.dumps(result, allow_nan=False)
   }
   // Rebuild SVG viewBoxes, margins, and tick counts when the physical plot boxes change size.
   let plotResizeFrame=0;
-  function redrawSizedPlots(){const r=state.result;if(!r||$('#results').hidden)return;drawLoadings(r);renderTrait(r,Number($('#traitSelect').value)||0);}
+  function redrawSizedPlots(){const r=state.result;if(!r||$('#results').hidden)return;drawLoadings(r);renderTrait(r,Number($('#traitSelect').value)||0);renderGroupAnalysis(r);}
   function initPlotResizeObserver(){
-    const hosts=['#spectrumPlot','#scatterPlot','#loadingPlot'].map(selector=>$(selector)).filter(Boolean);
+    const hosts=['#spectrumPlot','#scatterPlot','#loadingPlot','#groupSpectrumPlot','#groupPcaPlot'].map(selector=>$(selector)).filter(Boolean);
     const schedule=()=>{cancelAnimationFrame(plotResizeFrame);plotResizeFrame=requestAnimationFrame(redrawSizedPlots);};
     if('ResizeObserver' in window){const observer=new ResizeObserver(schedule);hosts.forEach(host=>observer.observe(host));state.plotResizeObserver=observer;}
     else window.addEventListener('resize',schedule,{passive:true});
@@ -1441,7 +1602,7 @@ json.dumps(result, allow_nan=False)
     html+=`</tbody></table></div><div class="heatmap-legend"><span>Below mean</span><i></i><span>Above mean</span><small>${esc(r.yCols[j])} (${esc(unit)}) · standardized color scale</small></div>`;$('#predictionHeatmap').innerHTML=html;
   }
   $('#runRecordNav').addEventListener('click',event=>{if(!state.result||!state.manifest){event.preventDefault();return;}$('#reproducibility').scrollIntoView({behavior:'smooth',block:'center'});});
-  $('#correlationFilter').addEventListener('change',()=>{if(state.result?.correlationEnabled)drawCorrelationMatrix(state.result);});$('#idColumn').addEventListener('change',()=>{updateIdOptions();updateStatus();});$('#axisUnits').addEventListener('change',()=>{updateIdOptions();updateStatus();});$('#groupColumn').addEventListener('change',()=>{updateIdOptions();updateStatus();});$('#transferMode').addEventListener('change',updateStatus);$('#transferStrata').addEventListener('change',updateStatus);$('#transferInnerGroup').addEventListener('change',updateStatus);$('#selectAllResponses').addEventListener('click',()=>{$('#responseColumns').querySelectorAll('input[type="checkbox"]').forEach(input=>input.checked=true);updateStatus();});$('#clearResponses').addEventListener('click',()=>{$('#responseColumns').querySelectorAll('input[type="checkbox"]').forEach(input=>input.checked=false);updateStatus();});$('#selectAllMetadata').addEventListener('click',()=>{$('#metadataColumns').querySelectorAll('input.metadata-check').forEach(input=>input.checked=true);updateStatus();});$('#clearMetadata').addEventListener('click',()=>{$('#metadataColumns').querySelectorAll('input.metadata-check').forEach(input=>input.checked=false);updateStatus();});
+  $('#correlationFilter').addEventListener('change',()=>{if(state.result?.correlationEnabled)drawCorrelationMatrix(state.result);});$('#idColumn').addEventListener('change',()=>{updateIdOptions();updateStatus();});$('#groupAnalysisColumn').addEventListener('change',updateStatus);$('#axisUnits').addEventListener('change',()=>{updateIdOptions();updateStatus();});$('#groupColumn').addEventListener('change',()=>{updateIdOptions();updateStatus();});$('#transferMode').addEventListener('change',updateStatus);$('#transferStrata').addEventListener('change',updateStatus);$('#transferInnerGroup').addEventListener('change',updateStatus);$('#selectAllResponses').addEventListener('click',()=>{$('#responseColumns').querySelectorAll('input[type="checkbox"]').forEach(input=>input.checked=true);updateStatus();});$('#clearResponses').addEventListener('click',()=>{$('#responseColumns').querySelectorAll('input[type="checkbox"]').forEach(input=>input.checked=false);updateStatus();});$('#selectAllMetadata').addEventListener('click',()=>{$('#metadataColumns').querySelectorAll('input.metadata-check').forEach(input=>input.checked=true);updateStatus();});$('#clearMetadata').addEventListener('click',()=>{$('#metadataColumns').querySelectorAll('input.metadata-check').forEach(input=>input.checked=false);updateStatus();});
   function batchSlug(value){return String(value).replace(/\.[^.]+$/,'').toLowerCase().replace(/[^a-z0-9_-]+/g,'_').replace(/^_+|_+$/g,'').slice(0,64)||'dataset';}
   function renderBatchQueue(){
     const list=$('#batchQueueList');list.replaceChildren();
@@ -1449,7 +1610,7 @@ json.dumps(result, allow_nan=False)
     state.batchQueue.forEach((item,index)=>{const li=document.createElement('li'),name=document.createElement('span'),detail=document.createElement('small'),remove=document.createElement('button');name.textContent=`${String(index+1).padStart(2,'0')} · ${item.label}`;detail.textContent=`${item.status||'waiting'} · ${item.config.yCols.length} response(s) · ${item.config.xAxis.columns.length} bands`;remove.type='button';remove.className='quiet-btn';remove.textContent='Remove';remove.disabled=Boolean(state.batchProgress);remove.setAttribute('aria-label',`Remove ${item.label} from batch`);remove.addEventListener('click',()=>{if(state.batchProgress)return;state.batchQueue.splice(index,1);renderBatchQueue();});li.append(name,detail,remove);list.append(li);});
     $('#batchQueueCount').textContent=`${state.batchQueue.length} queued ${state.batchQueue.length===1?'pair':'pairs'}`;$('#runBatch').disabled=!state.batchQueue.length||Boolean(state.batchProgress);$('#clearBatchQueue').disabled=!state.batchQueue.length||Boolean(state.batchProgress);
   }
-  $('#addBatchItem').addEventListener('click',()=>{try{const config=captureRunConfig(),files=config.files,sourceFiles=config.sourceFiles,label=`${files.spectra?.name||'spectra'} + ${files.traits?.name||'responses'}`;if(!sourceFiles.spectra||!sourceFiles.traits)throw new Error('Reload the current pair from CSV files before adding it to a batch.');config.spectra=null;config.traits=null;state.batchQueue.push({label,config,sourceFiles,status:'waiting'});state.batchExports=[];$('#downloadBatch').disabled=true;$('#batchStatus').textContent=`Added ${label}. The files will be parsed when this run reaches the front of the queue.`;renderBatchQueue();}catch(error){$('#batchStatus').textContent=error.message;setNotice(error.message,'error');}});
+  $('#addBatchItem').addEventListener('click',()=>{try{const config=captureRunConfig(),files=config.files,sourceFiles=config.sourceFiles,label=`${files.spectra?.name||'spectra'} + ${files.traits?.name||'responses'}`;if(!config.yCols.length)throw new Error('Group-only comparisons cannot be added to the PLSR batch queue.');if(!sourceFiles.spectra||!sourceFiles.traits)throw new Error('Reload the current pair from CSV files before adding it to a batch.');config.spectra=null;config.traits=null;state.batchQueue.push({label,config,sourceFiles,status:'waiting'});state.batchExports=[];$('#downloadBatch').disabled=true;$('#batchStatus').textContent=`Added ${label}. The files will be parsed when this run reaches the front of the queue.`;renderBatchQueue();}catch(error){$('#batchStatus').textContent=error.message;setNotice(error.message,'error');}});
   $('#clearBatchQueue').addEventListener('click',()=>{if(state.batchProgress)return;state.batchQueue=[];state.batchExports=[];$('#downloadBatch').disabled=true;$('#batchStatus').textContent='Queue cleared.';renderBatchQueue();});
   $('#downloadBatch').addEventListener('click',()=>{if(!state.batchExports.length)return;downloadBlob('spectrology_plsr_batch_outputs.zip',zipStored(state.batchExports));});
   $('#runBatch').addEventListener('click',async()=>{
@@ -1477,7 +1638,7 @@ json.dumps(result, allow_nan=False)
     $('#batchStatus').textContent=`Finished ${total} queued pairs: ${completed} complete, ${failed} failed. Output names are grouped by input pair.`;$('#downloadBatch').disabled=!state.batchExports.length;
     panel.hidden=true;single.disabled=false;$('#addBatchItem').disabled=false;renderBatchQueue();$('#statusLabel').textContent=failed?'BATCH COMPLETE · CHECK FAILED RUNS':'BATCH COMPLETE';$('#statusText').textContent=`${completed} of ${total} sequential PLSR runs completed.`;updateStatus();
   });
-  $('#runModel').addEventListener('click',async()=>{const button=$('#runModel'),panel=$('#analysisRunning');if(button.disabled||button.classList.contains('is-running'))return;state.result=null;state.manifest=null;state.raster=null;state.mapResult=null;$('#results').hidden=true;$('#customAnalysis').hidden=true;button.classList.add('is-running');button.disabled=true;button.innerHTML='Fitting PLSR…';panel.hidden=false;$('#statusText').textContent='Fitting the selected PLSR model…';$('#statusLabel').textContent='RUNNING';$('#analysisProgressBar').style.width='3%';$('#analysisProgressText').textContent='Preparing selected samples…';await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));try{await runPythonAnalysis();$('#analysisProgressText').textContent='Analysis complete';$('#analysisProgressBar').style.width='100%';}catch(e){console.error(e);setNotice(`Analysis stopped: ${e.message}`,'error');}finally{button.classList.remove('is-running');button.innerHTML='Run PLSR analysis <span>→</span>';panel.hidden=true;updateStatus();}});
+  $('#runModel').addEventListener('click',async()=>{const button=$('#runModel'),panel=$('#analysisRunning');if(button.disabled||button.classList.contains('is-running'))return;state.result=null;state.manifest=null;state.raster=null;state.mapResult=null;$('#results').hidden=true;$('#customAnalysis').hidden=true;button.classList.add('is-running');button.disabled=true;button.innerHTML='Running analysis…';panel.hidden=false;$('#statusText').textContent=selectedResponses($('#idColumn').value||autoSharedId(state.spectra,state.traits)).length?'Fitting the selected PLSR model and optional group comparison…':'Comparing spectra across the selected groups…';$('#statusLabel').textContent='RUNNING';$('#analysisProgressBar').style.width='3%';$('#analysisProgressText').textContent='Preparing selected samples…';await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));try{await runPythonAnalysis();$('#analysisProgressText').textContent='Analysis complete';$('#analysisProgressBar').style.width='100%';}catch(e){console.error(e);setNotice(`Analysis stopped: ${e.message}`,'error');}finally{button.classList.remove('is-running');button.innerHTML='Run analysis <span>→</span>';panel.hidden=true;updateStatus();}});
   renderBatchQueue();
   // Reproducibility exports: stable downloads, a full run manifest, and a portable ZIP bundle.
   function downloadBlob(name,blob){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.style.display='none';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);}
@@ -1496,6 +1657,7 @@ json.dumps(result, allow_nan=False)
     const r=state.result;if(!r)return [];
     const files=[],add=(name,content)=>files.push({name,content});
     const manifest=JSON.stringify(state.manifest,null,2),predictions=csvText(predictionRows(r));
+    if(r.groupAnalysis){const a=r.groupAnalysis;add('grouped_spectral_comparison.json',JSON.stringify(a,null,2));add('group_spectra_means_sd.csv',csvText([['band','axis_value','axis_unit',...a.classes.flatMap(name=>[name+'_mean',name+'_sd'])],...r.xCols.map((band,index)=>[band,r.xAxis.values[index],r.xAxis.unit,...a.classes.flatMap((_,group)=>[a.means[group][index],a.standardDeviations[group][index]])])]));add('group_spectral_band_anova.csv',csvText([['band','axis_value','axis_unit','one_way_anova_f_score'],...a.bandIndexes.map((index,i)=>[r.xCols[index],r.xAxis.values[index],r.xAxis.unit,a.bandF[i]])]));}
     add('run_manifest.json',manifest);add('nested_validation_predictions_by_sample.csv',predictions);
     if(r.applicabilitySamples?.length)add('calibration_spectral_applicability.csv',csvText([['sample_id','pls_score_distance_over_reference_limit','q_residual_over_reference_limit','novelty_ratio','outside_reference_envelope'],...r.applicabilitySamples.map(item=>[item.sample_id,item.t2_ratio,item.q_residual_ratio,item.novelty_ratio,item.novelty_ratio>1])]));
     if(r.pairwiseTransferEnabled)add('pairwise_group_transfer.csv',csvText([['train_group','test_group','response','response_unit','breakdown_field','breakdown_value','test_n','source_n','source_stratum_n','components','r2_predictive','pearson_r','rmse','bias','spectral_shift_mean_abs_smd','trait_label_shift_smd','source_cv_rmse','transfer_rmse_gap'],...r.pairwiseTransfers.map(item=>[item.trainGroup,item.testGroup,r.yCols[item.responseIndex],r.responseUnits?.[r.yCols[item.responseIndex]]||'',r.transferStrataColumn||'',item.stratum,item.n,item.sourceN,item.sourceStratumN??item.sourceN,item.components,item.r2,item.correlation,item.rmse,item.bias,item.spectralShift,item.labelShift,item.sourceCvRmse,item.transferRmseGap])]));
@@ -1578,6 +1740,7 @@ fig.savefig('pls_loadings.png', dpi=300, bbox_inches='tight')
     const centralSize=central.reduce((sum,item)=>sum+item.length,0),end=new Uint8Array(22),ev=new DataView(end.buffer);u32(ev,0,0x06054b50);u16(ev,8,files.length);u16(ev,10,files.length);u32(ev,12,centralSize);u32(ev,16,offset);parts.push(...central,end);return new Blob(parts,{type:'application/zip'});
   }
   $('#downloadPredictions').addEventListener('click',()=>{const r=state.result;if(r)download('spectrology_nested_validation_predictions.csv',csvText(predictionRows(r)),'text/csv');});
+  $('#downloadGroupAnalysis').addEventListener('click',()=>{const r=state.result,a=r?.groupAnalysis;if(!a)return;const rows=[['band','axis_value','axis_unit',...a.classes.flatMap(name=>[name+'_mean',name+'_sd'])],...r.xCols.map((band,index)=>[band,r.xAxis.values[index],r.xAxis.unit,...a.classes.flatMap((_,group)=>[a.means[group][index],a.standardDeviations[group][index]])])];downloadBlob('spectrology_group_comparison.zip',zipStored([{name:'grouped_spectral_comparison.json',content:JSON.stringify(a,null,2)},{name:'group_spectra_means_sd.csv',content:csvText(rows)},{name:'group_spectral_band_anova.csv',content:csvText([['band','axis_value','axis_unit','one_way_anova_f_score'],...a.bandIndexes.map((index,i)=>[r.xCols[index],r.xAxis.values[index],r.xAxis.unit,a.bandF[i]])])}]));});
   $('#downloadMappingModel')?.addEventListener('click',()=>{try{download('spectrology_spatial_model.json',JSON.stringify(spatialModelObject(),null,2),'application/json');}catch(error){setNotice(error.message,'error');}});
   $('#downloadMappingPackage')?.addEventListener('click',()=>{try{const r=state.result,model=spatialModelObject(r),matrix=[['sample_id',...r.xCols.map(name=>`X_${name}`),...r.yCols.map(name=>`Y_${name}`)],...r.ids.map((id,index)=>[id,...r.Xraw[index],...r.Y[index]])],catalog=[['band_order','source_column','axis_value','axis_unit'],...r.xCols.map((column,index)=>[index+1,column,r.xAxis.values[index],r.xAxis.unit])],files=[{name:'spectrology_spatial_model.json',content:JSON.stringify(model,null,2)},{name:'spectral_band_catalog.csv',content:csvText(catalog)},{name:'matched_calibration_matrix.csv',content:csvText(matrix)},{name:'run_manifest.json',content:JSON.stringify(state.manifest,null,2)},{name:'README.txt',content:'Spectrology local mapping inputs\n\nSelect spectrology_spatial_model.json on the Full-resolution mapping page. The model applies the final full-data PLSR calibration to compatible georeferenced raster bands. spectral_band_catalog.csv documents the calibration band coordinates and ordering. matched_calibration_matrix.csv and run_manifest.json preserve the matched training inputs and analysis provenance. Confirm raster signal scaling, nodata handling, band alignment, and the calibration domain before mapping. This package does not include the original raster scene.'}];downloadBlob('spectrology_local_mapping_inputs.zip',zipStored(files));}catch(error){setNotice(`Could not package local mapping inputs: ${error.message}`,'error');}});
   $('#downloadManifest').addEventListener('click',()=>{if(state.manifest)download('spectrology_run_manifest.json',JSON.stringify(state.manifest,null,2),'application/json');});

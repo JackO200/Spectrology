@@ -38,6 +38,8 @@ Rows with missing values in unused columns remain eligible. Missing IDs, selecte
 
 ### Results and exports
 
+Categorical spectral comparison is available alongside PLSR. Choose a group field such as species from either table to plot group mean spectra with ±1 SD, inspect a centered-spectrum PCA score plot, rank bands by one-way ANOVA F score, and estimate group classification with sample-level cross-validated PLS-DA. Clear all numeric responses to run the categorical comparison by itself. PCA is unsupervised; PLS-DA accuracy is exploratory and sample-level splits can overstate performance when related replicates occur across folds. Group comparison results can be downloaded as a ZIP with group spectra, scores, confusion counts, and band F scores.
+
 The results view includes the mean spectrum, response-specific metrics, observed-versus-predicted plot, PLS loadings, optional VIP summary and spectral band–trait correlation matrix, and an optional observed/predicted heatmap. The correlation matrix is exploratory: nominal p-values are unadjusted for multiple comparisons. VIP and loadings help inspect model associations; they do not by themselves identify causal chemistry.
 
 **Download all outputs** creates a ZIP with the JSON reproducibility record, matched inputs, validation predictions, metrics, model diagnostics, tables, figures, and an HTML report. A spectral-only fit can also export a reusable mapping model and a local-mapping input package. Sequential batch runs process queued X/Y pairs one at a time and organize completed outputs by pair.
