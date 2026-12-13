@@ -965,7 +965,7 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
   if (!$('#runModel')) { initAsciiLandscapes(); return; }
   const { ensureGeoTIFF, inspectGeoTIFF, wavelengthNm } = window.SpectrologyGeoTIFF;
   window.addEventListener('error',event=>{const message=$('#runReadiness');if(message)message.textContent=`App error: ${event.message||'Could not initialize the analysis controls.'}`;});
-  const state = { spectra: null, traits: null, result: null, files: {}, inputFiles:{spectra:null,traits:null}, manifest: null, raster: null, mapResult: null, uploadState: {spectra:'empty',traits:'empty'}, responseUnits:{}, batchQueue:[], batchExports:[], batchProgress:null, activeRunConfig:null };
+  const state = { spectra: null, traits: null, combinedTable:false, result: null, files: {}, inputFiles:{spectra:null,traits:null}, manifest: null, raster: null, mapResult: null, uploadState: {spectra:'empty',traits:'empty'}, responseUnits:{}, batchQueue:[], batchExports:[], batchProgress:null, activeRunConfig:null };
   // The post-PLSR pipeline is available only through the loopback Spectrology Local service.
   let customScriptName = '', customScriptSource = '', customLocalReady = false, customJobRunning = false, customDownloadUrl = '';
   // TRY releases are user supplied and stay in memory; this index is limited to the
@@ -1018,7 +1018,11 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
       return {columns,values:columns.map((_,i)=>i+1),unit:'index',axisLabel:'Band index',domains:['Band order · wavelength not specified']};
     }
     const parsed=(labeledColumns.length>=2?labeledColumns:numericColumns).map(h=>({header:h,info:parseBandHeader(h)})).filter(x=>x.info);
-    if(parsed.length<2)throw Error('Could not identify at least two numeric spectral bands. Use physical wavelength/wavenumber headers, or choose “Band order” when columns are named channels.');
+    if(parsed.length<2){
+      const numericBands=numericColumns.filter(header=>header!==id);
+      if(numericBands.length<2)throw Error(`No spectral bands detected. This table has no numeric wavelength columns${table.headers.length===1?` and contains only “${table.headers[0]}” (likely sample IDs)`:''}. Upload the spectral measurement table, with one sample per row and numeric wavelength/band columns such as 400 nm or Band_1.`);
+      throw Error('Could not identify at least two numeric spectral bands. Use physical wavelength/wavenumber headers, or choose “Band order” when columns are named channels.');
+    }
     const indexCount=parsed.filter(x=>x.info.isIndex).length;
     if(indexCount&&indexCount!==parsed.length)throw Error('Band index labels and physical wavelength labels are mixed. Use one axis type per spectral file.');
     if(indexCount){if(choice!=='auto')throw Error('These headers are band labels without physical wavelengths. Choose “Band order · no physical units”.');return {columns:parsed.map(x=>x.header),values:parsed.map(x=>x.info.value),unit:'index',axisLabel:'Band index',domains:['Band order · wavelength not specified']};}
@@ -1047,7 +1051,9 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     return values.length&&values.every(numeric)&&!categoricalName?'numeric':'categorical';
   }
   function selectedMetadataPredictors(){
-    return [...($('#metadataColumns')?.querySelectorAll('input.metadata-check:checked')||[])].map(input=>({column:input.value,kind:input.closest('.metadata-option').querySelector('select').value}));
+    const id=$('#idColumn')?.value||autoSharedId(state.spectra,state.traits);
+    const responses=new Set(selectedResponses(id));
+    return [...($('#metadataColumns')?.querySelectorAll('input.metadata-check:checked')||[])].filter(input=>!responses.has(input.value)).map(input=>({column:input.value,kind:input.closest('.metadata-option').querySelector('select').value}));
   }
   function updateIdOptions(){
     const sel=$('#idColumn'),prior=sel.value,s=state.spectra,t=state.traits,oldMetadata=new Map(selectedMetadataPredictors().map(item=>[item.column,item]));
@@ -1074,7 +1080,7 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     const response=$('#responseColumns');
     if(response){
       $('#responseHelp').textContent='Choose one or more traits and enter each trait’s measurement unit. Units in column names such as leaf_N [mg/g] are detected automatically; check them against the source documentation. Missing values in unselected traits will not exclude a sample.';
-      const old=selectedResponses(id);selectedResponseUnits();const numericTraits=t?t.headers.filter(h=>h!==id&&t.data.some(row=>numeric(row[h]))):[];response.innerHTML='';
+      const old=selectedResponses(id);selectedResponseUnits();let responseBands=new Set();if(state.combinedTable&&s){try{responseBands=new Set(bandAxis(s,id,$('#axisUnits').value).columns);}catch{}}const numericTraits=t?t.headers.filter(h=>h!==id&&!responseBands.has(h)&&t.data.some(row=>numeric(row[h]))):[];response.innerHTML='';
       if(!numericTraits.length)response.innerHTML='<span class="response-empty">No numeric response variables found.</span>';
       numericTraits.forEach(value=>{const label=document.createElement('label');label.className='response-option';const input=document.createElement('input');input.type='checkbox';input.value=value;input.checked=old.includes(value)||(!old.length&&value===numericTraits[0]);input.addEventListener('change',updateStatus);const text=document.createElement('span');text.className='response-name';text.textContent=value;const unit=document.createElement('input');unit.type='text';unit.className='response-unit';unit.dataset.response=value;unit.value=state.responseUnits[value]??headerUnit(value);unit.placeholder='unit';unit.title=`Measurement unit for ${value}`;unit.setAttribute('aria-label',`Measurement unit for ${value}`);unit.addEventListener('input',()=>{state.responseUnits[value]=unit.value.trim();});label.append(input,text,unit);response.append(label);});
     }
@@ -1173,6 +1179,8 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
   async function readFile(file,kind){
     if(!file)return;
 
+    state.combinedTable=false;
+
     const label=kind==='spectra'?'Spectral measurements':'Traits/reference';
     if(!/\.(csv|tsv|txt)$/i.test(file.name)){state[kind]=null;state.files[kind]=null;state.inputFiles[kind]=null;state.result=null;state.uploadState[kind]='error';$('#results').hidden=true;showFileState(kind,'error',file,0,`${file.name} is not a supported text table. Choose a .csv, .tsv, or tabular .txt file; export Excel workbooks as CSV first.`);updateStatus();return;}
     state[kind]=null;state.files[kind]=null;state.inputFiles[kind]=null;state.uploadState[kind]='loading';state.result=null;$('#results').hidden=true;
@@ -1189,8 +1197,15 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
       updateIdOptions();updateStatus();
     }catch(e){state[kind]=null;state.files[kind]=null;state.inputFiles[kind]=null;state.uploadState[kind]='error';showFileState(kind,'error',file,0,`Upload failed · ${e.message}`);updateStatus();setNotice(`${label}: ${e.message}`,'error');}
   }
+  async function readCombinedFile(file){
+    await readFile(file,'spectra');
+    if(!state.spectra)return;
+    state.traits=state.spectra;state.combinedTable=true;state.inputFiles.traits=file;state.files.traits=state.files.spectra;state.uploadState.traits='loaded';
+    showFileState('traits','loaded',file,100,`✓ Combined table · using the same ${state.spectra.data.length.toLocaleString()} rows for spectra and response traits · ${file.name}`);
+    updateIdOptions();updateStatus();
+  }
   // Each upload button owns a hidden input and accepts direct file drops.
-  ['spectra','traits'].forEach(kind=>{const input=$(`#${kind==='spectra'?'spectraFile':'traitsFile'}`),zone=$(`#${kind==='spectra'?'spectraDrop':'traitsDrop'}`);zone.addEventListener('click',()=>input.click());input.addEventListener('change',e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(!file){setNotice('No file was selected. Choose a CSV, TSV, or TXT table to continue.','error');return;}readFile(file,kind);});['dragenter','dragover'].forEach(ev=>zone.addEventListener(ev,e=>{e.preventDefault();zone.classList.add('dragging');}));['dragleave','drop'].forEach(ev=>zone.addEventListener(ev,e=>{e.preventDefault();zone.classList.remove('dragging');}));zone.addEventListener('drop',e=>{e.preventDefault();e.stopPropagation();dragDepth=0;overlay.classList.remove('visible');overlay.setAttribute('aria-hidden','true');const files=[...(e.dataTransfer?.files||[])];if(files.length>1)handleDroppedFiles(files);else if(files.length===1)readFile(files[0],kind);else setNotice('The browser did not provide the dropped file. Use Browse files to select the CSV.','error');});});
+  ['spectra','traits'].forEach(kind=>{const input=$(`#${kind==='spectra'?'spectraFile':'traitsFile'}`),zone=$(`#${kind==='spectra'?'spectraDrop':'traitsDrop'}`);zone.addEventListener('click',()=>input.click());input.addEventListener('change',e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(!file){setNotice('No file was selected. Choose a CSV, TSV, or TXT table to continue.','error');return;}kind==='spectra'&&(!state.traits||state.combinedTable)?readCombinedFile(file):readFile(file,kind);});['dragenter','dragover'].forEach(ev=>zone.addEventListener(ev,e=>{e.preventDefault();zone.classList.add('dragging');}));['dragleave','drop'].forEach(ev=>zone.addEventListener(ev,e=>{e.preventDefault();zone.classList.remove('dragging');}));zone.addEventListener('drop',e=>{e.preventDefault();e.stopPropagation();dragDepth=0;overlay.classList.remove('visible');overlay.setAttribute('aria-hidden','true');const files=[...(e.dataTransfer?.files||[])];if(files.length>1)handleDroppedFiles(files);else if(files.length===1)(kind==='spectra'&&(!state.traits||state.combinedTable)?readCombinedFile(files[0]):readFile(files[0],kind));else setNotice('The browser did not provide the dropped file. Use Browse files to select the CSV.','error');});});
   let dragDepth=0;
   // A page-level drop target supports dropping a spectra/trait pair anywhere in the work area.
   const overlay=$('#dropOverlay');
@@ -1214,7 +1229,7 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
   async function handleDroppedFiles(files){
     const csvs=files.filter(file=>/\.(csv|tsv|txt)$/i.test(file.name));
     if(!csvs.length){setNotice('No supported text tables detected. Drop CSV, TSV, or tabular TXT files, or use Browse files.','error');return;}
-    if(csvs.length===1){const file=csvs[0],guess=await classifyFile(file);const kind=guess.kind||(state.spectra?'traits':'spectra');await readFile(file,kind);return;}
+    if(csvs.length===1){const file=csvs[0],guess=await classifyFile(file);if(guess.kind==='spectra'){await readCombinedFile(file);return;}const kind=guess.kind||(state.spectra?'traits':'spectra');await readFile(file,kind);return;}
     setNotice('Checking both CSV headers to identify spectra and response data…');const classified=await Promise.all(csvs.map(classifyFile));let spectra=classified.find(x=>x.kind==='spectra'),traits=classified.find(x=>x.kind==='traits');
     if(spectra&&traits&&spectra.file!==traits.file){await Promise.all([readFile(spectra.file,'spectra'),readFile(traits.file,'traits')]);return;}
     if(csvs.length===2&&!classified.some(x=>x.explicit)&&classified[0].score===classified[1].score){setNotice('Both files look structurally similar, so Spectrology could not safely assign their roles. Drop the spectra file on the Spectral measurements card and the other file on the Traits/reference card.','error');return;}

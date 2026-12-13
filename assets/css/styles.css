@@ -1014,3 +1014,13 @@ html[data-theme="dark"] .method-references a{color:#b8d7bb}
 .group-legend{display:flex;flex-wrap:wrap;gap:6px 12px;padding:7px 2px 2px;color:#596a5d;font-size:10px}
 .group-legend span{display:inline-flex;align-items:center;gap:5px}
 .group-legend i{display:inline-block;width:9px;height:9px;border-radius:50%}
+
+/* Main-page upload cards share a common vertical rhythm and align their drop targets. */
+.workflow-main>.input-grid{align-items:stretch}
+.workflow-main>.input-grid>.upload-card{display:flex;flex-direction:column;height:100%;min-height:290px}
+.workflow-main>.input-grid>.upload-card>.card-top{min-height:52px;align-items:center}
+.workflow-main>.input-grid>.upload-card>.drop-zone{flex:0 0 132px;min-height:132px}
+.workflow-main>.input-grid>.upload-card>.file-meta{flex:1 0 auto;min-height:52px}
+.workflow-main>.input-grid>.upload-card>.try-proxy-link{margin-top:auto;padding-top:8px}
+.workflow-main>.input-grid>.upload-card>.upload-progress{flex:0 0 3px}
+@media(max-width:620px){.workflow-main>.input-grid>.upload-card{min-height:0}.workflow-main>.input-grid>.upload-card>.file-meta{flex:0 0 auto}}
