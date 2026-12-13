@@ -1120,3 +1120,26 @@ html[data-theme="dark"] .imaging-spectroscopy-note a{color:#b8d7bb}
 .group-legend{font-size:12px}
 .transfer-matrix-table td small{font-size:12px;line-height:1.5}
 .custom-section .code-foot{font-size:12px;line-height:1.55}
+
+.csv-format-guide{margin:14px 0 18px;border:1px solid var(--line);border-radius:7px;background:var(--white);overflow:hidden}
+.csv-format-guide>summary{padding:14px 16px;cursor:pointer;color:var(--green);font-weight:700;font-size:14px;list-style:none}
+.csv-format-guide>summary::-webkit-details-marker{display:none}
+.csv-format-guide>summary::before{content:'＋';margin-right:8px;color:#719276}
+.csv-format-guide[open]>summary::before{content:'−'}
+.csv-guide-body{padding:0 16px 16px;color:#637166;font-size:13px;line-height:1.65}
+.csv-guide-body>p{margin:0 0 12px}
+.csv-guide-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.csv-guide-grid article{min-width:0;padding:12px;border:1px solid var(--line);border-radius:5px;background:#fbfcf9}
+.csv-guide-grid h4{margin:0 0 8px;color:var(--ink);font:700 13px/1.4 var(--display)}
+.csv-guide-grid pre{max-width:100%;margin:8px 0;padding:9px;border-radius:4px;overflow:auto;background:#f0f3ed;color:#33443a;font:11px/1.6 var(--mono)}
+.csv-guide-grid article p{margin:8px 0 0;font-size:12px;line-height:1.6}
+.csv-guide-link{padding-top:12px;border-top:1px solid var(--line)}
+.csv-guide-link a{color:var(--green);font-weight:700;text-underline-offset:2px}
+html[data-theme="dark"] .csv-format-guide{background:#202c24;border-color:#455649}
+html[data-theme="dark"] .csv-format-guide>summary,html[data-theme="dark"] .csv-guide-link a{color:#b8d7bb}
+html[data-theme="dark"] .csv-guide-body{color:#bdcbbf}
+html[data-theme="dark"] .csv-guide-grid article{background:#1d2721;border-color:#455649}
+html[data-theme="dark"] .csv-guide-grid h4{color:#e6ede7}
+html[data-theme="dark"] .csv-guide-grid pre{background:#17211b;color:#dce8dd}
+@media(max-width:900px){.csv-guide-grid{grid-template-columns:1fr 1fr}.csv-guide-grid article:last-child{grid-column:1/-1}}
+@media(max-width:620px){.csv-guide-grid{grid-template-columns:1fr}.csv-guide-grid article:last-child{grid-column:auto}}

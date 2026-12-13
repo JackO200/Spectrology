@@ -30,6 +30,53 @@ The project license does not replace licenses or attribution requirements for th
 
 Spectrology accepts CSV, TSV, and delimited TXT tables. Spectral axes can use wavelength (nm or µm), wavenumber (cm⁻¹), or named band order. Set the axis unit explicitly when it cannot be inferred from column names. X and Y must describe the same samples; reference spectra used as Y must be aligned by sample ID.
 
+## Preparing CSV files
+
+Spectrology works best when each file is a clean, rectangular table with one header row and one row per measured sample (or scan), with spectral bands in separate columns (wide format). Long tables with one wavelength/value pair per row need reshaping first. At least five complete matched samples and two numeric bands are required. Save as UTF-8 CSV; TSV and delimited TXT are also accepted. Excel workbooks (`.xlsx`) are not imported directly.
+
+### Recommended: two matched tables
+
+**Spectra (X)** — one row per sample, one column per numeric spectral band, plus a unique sample ID:
+
+```csv
+sample_id,400 nm,410 nm,420 nm
+leaf_001,0.061,0.067,0.074
+leaf_002,0.058,0.064,0.071
+```
+
+
+**Traits (Y)** — the same sample IDs and one or more measured numeric responses. Categorical labels can also be included for group comparison:
+
+```csv
+sample_id,leaf_N_pct,species,plant_id,site
+leaf_001,2.14,Quercus alba,plant_01,site_A
+leaf_002,1.87,Quercus rubra,plant_02,site_A
+```
+
+
+The ID column must have the same header in both files and values that match exactly after trimming spaces. Keep IDs unique and nonblank within each table. If you have repeated scans from one plant, give each scan its own `sample_id` and put the shared plant identifier in a separate `plant_id` column; select that column as the validation grouping field when the intended prediction is to new plants. Nested grouped PLSR requires at least three distinct groups. PLS-DA group comparison currently uses sample-level folds.
+
+### One combined table also works
+
+Put IDs, spectral bands, numeric traits, and optional categories in one CSV. Upload it through the spectral-measurements card; Spectrology uses the same rows for X and Y.
+
+```csv
+sample_id,plant_id,site,species,400 nm,410 nm,420 nm,leaf_N_pct
+leaf_001,plant_01,site_A,Quercus alba,0.061,0.067,0.074,2.14
+leaf_002,plant_02,site_A,Quercus rubra,0.058,0.064,0.071,1.87
+```
+
+
+### Band headers and values
+
+- Physical spectral headers can be wavelengths in `nm` or `µm`, wavenumbers in `cm⁻¹`, and may include a prefix such as `wavelength_`; examples include `400 nm`, `0.4 µm`, `1000 cm-1`, or `wavelength_700`.
+- Generic headers such as `Band_1`, `B2`, or `Band 3` are accepted as band order. Choose **Band order** in Spectral axis units when no physical axis is encoded in the headers. At least two numeric spectral columns are required.
+- Keep spectral and trait values numeric and consistently scaled. Put units in the column name or signal-unit control rather than appending units to individual cells. Use a decimal point and avoid thousands separators, formulas, merged cells, title rows, totals, and notes below the table.
+- Blank cells and common missing markers (`NA`, `N/A`, `NaN`, `null`, `missing`, `-9999`) are recognized. A row missing a selected band, response, predictor, or grouping value is excluded; missing unselected fields do not remove it.
+- A categorical field such as `species`, `site`, or `treatment` can be selected for spectral comparison. For validation, choose a separate grouping column that represents the independent unit you want to predict to (for example, plant, plot, or site).
+
+Before a run, confirm that the detected band count is plausible, select the intended sample-ID column, and review the matched-sample count. A practical starter pair is available in **Guided examples**. The app reports nonnumeric bands, duplicate IDs, unmatched rows, and required-field exclusions before fitting.
+
 ### Why PLSR
 
 Spectra commonly have many more bands than samples, with neighboring bands carrying overlapping information. PLSR reduces the predictor matrix to a small number of response-informed latent components. This helps fit a calibration when bands are strongly collinear and retains patterns that relate to the selected trait. Spectrology uses a NIPALS PLSR implementation, supports multiple responses, and standardizes responses by default for shared multi-trait fits; predictions and errors are returned in original response units.
