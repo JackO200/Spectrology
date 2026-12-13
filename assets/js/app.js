@@ -1719,6 +1719,14 @@ json.dumps(result, allow_nan=False)
     if(settings.preprocessing)lines.push(`Preprocessing: ${settings.preprocessing}`);
     if(settings.selected_components!=null)lines.push(`Selected PLS components: ${settings.selected_components}`);
     if(settings.additional_predictors?.length)lines.push(`Additional predictors: ${settings.additional_predictors.map(item=>item.column).join(', ')}`);
+    const transfer=settings.experimental_setup||{};
+    lines.push(`Ecological group-transfer assessment: ${transfer.pairwise_group_transfer?'run':'not run'}`);
+    if(transfer.pairwise_group_transfer){
+      lines.push(`Transfer unit: ${transfer.transfer_group_column||settings.group_column||'not recorded'}`);
+      lines.push(`Target breakdown: ${transfer.breakdown_column||'all target samples'}`);
+      lines.push(`Within-source component selection grouped by: ${transfer.within_source_component_group_column||'samples'}`);
+      lines.push('Transfer results are directional; see pairwise_group_transfer.csv for source → target metrics.');
+    }
     if(settings.method?.includes('PLSR')){
       lines.push(`Validation: ${settings.performance_validation||settings.validation||'not recorded'}; split by ${validation.grouping_column||'matched samples'}`);
       if(settings.folds)lines.push(`CV folds / repeats: ${settings.folds} / ${settings.repeats||1}; seed: ${settings.seed??'not recorded'}`);
