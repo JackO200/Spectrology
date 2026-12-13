@@ -252,11 +252,34 @@ class SpectrologyHandler(SimpleHTTPRequestHandler):
         if route.path == "/api/custom-analysis/jobs":
             self.start_custom_analysis_job()
             return
+        if route.path == "/api/custom-analysis/format":
+            self.format_custom_script()
+            return
         match = re.fullmatch(r"/api/geospatial/maps/([a-f0-9-]+)/roi", route.path)
         if match:
             self.map_roi(match.group(1))
             return
         self.send_json({"error": "Unknown local API route."}, 404)
+
+    def format_custom_script(self):
+        """Format submitted Python source with the bundled Black formatter."""
+        try:
+            request = self.read_json()
+            source = request.get("source") if isinstance(request, dict) else None
+            if not isinstance(source, str) or not source.strip():
+                raise ValueError("Enter Python code before formatting.")
+            if len(source.encode("utf-8")) > CUSTOM_SCRIPT_LIMIT:
+                raise ValueError("Python source must be 1 MB or smaller.")
+            import black
+            try:
+                formatted = black.format_file_contents(source, fast=False, mode=black.FileMode())
+            except black.NothingChanged:
+                formatted = source
+            self.send_json({"source": formatted})
+        except ValueError as exc:
+            self.send_json({"error": str(exc)}, 400)
+        except Exception as exc:
+            self.send_json({"error": f"Python formatting failed: {exc}"}, 400)
 
     def local_request_allowed(self) -> bool:
         """Reject cross-site browser requests and suspicious Host headers."""

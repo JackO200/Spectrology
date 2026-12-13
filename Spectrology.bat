@@ -1,5 +1,5 @@
 @echo off
-REM Double-click launcher: install Rasterio once into a local venv, then start Spectrology.
+REM Double-click launcher: install Spectrology's local Python tools once, then start the app.
 setlocal
 cd /d "%~dp0"
 set "PYTHON_CMD="
@@ -24,9 +24,9 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-.venv\Scripts\python.exe -c "import rasterio, h5py" >nul 2>nul
+.venv\Scripts\python.exe -c "import rasterio, h5py, black" >nul 2>nul
 if errorlevel 1 (
-  echo Installing Spectrology's optional Rasterio runtime into the local .venv...
+  echo Installing Spectrology's local Python tools and code formatter into the local .venv...
   .venv\Scripts\python.exe -m pip install --upgrade pip
   .venv\Scripts\python.exe -m pip install -r geospatial\requirements.txt
   if errorlevel 1 (

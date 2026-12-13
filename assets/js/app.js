@@ -1919,7 +1919,7 @@ fig.savefig('pls_loadings.png', dpi=300, bbox_inches='tight')
           {name:'run_manifest.json',content:JSON.stringify(state.manifest,null,2)},
           {name:'matched_raw_spectra.csv',content:csvText([['sample_id',...r.xCols],...r.ids.map((id,index)=>[id,...r.Xraw[index]])])},
           {name:'matched_responses.csv',content:csvText([['sample_id',...r.yCols],...r.ids.map((id,index)=>[id,...r.Y[index]])])},
-          ...['matched_model_matrix.csv','nested_validation_predictions.csv','response_metrics.csv','component_validation_scores.csv','component_selection_cv_predictions_all_components.csv','pls_component_1_loadings.csv','vip_scores.csv','band_trait_correlations.csv'].filter(name=>outputs[name]).map(name=>({name,content:outputs[name]}))
+          ...['matched_model_matrix.csv','nested_validation_predictions.csv','response_metrics.csv','component_validation_scores.csv','component_selection_cv_predictions_all_components.csv','pls_component_1_loadings.csv','vip_scores.csv','band_trait_correlations.csv','pairwise_group_transfer.csv'].filter(name=>outputs[name]).map(name=>({name,content:outputs[name]}))
         ];
         const bundle=zipStored([{name:'spectrology_custom.py',content:customScriptSource},...inputFiles.map(file=>({name:`inputs/${file.name}`,content:file.content}))]);
         const response=await fetch('/api/custom-analysis/jobs',{method:'POST',headers:{'Content-Type':'application/zip','X-Spectrology-Filename':'spectrology_custom_inputs.zip'},body:bundle});

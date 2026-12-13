@@ -13,6 +13,10 @@ code and understand its inputs, assumptions, and dependencies.
 4. Download the output ZIP when the run completes. It includes files created by
    the script and its `custom_run.log` stdout/stderr log.
 
+The in-page editor supports Python syntax highlighting, line numbers, standard
+editor shortcuts, expand/collapse, and **Format Python** (Black, 88-character
+line length). The formatter parses/formats source; it does not execute it.
+
 Spectrology invokes the script in Spectrology Local's Python environment. The service
 does not automatically install packages for a script. Install dependencies in
 the local environment before running the pipeline. The included
@@ -56,12 +60,24 @@ Inputs currently supplied:
   diagnostics.
 - `pls_component_1_loadings.csv`, and, when selected in the run,
   `vip_scores.csv` and `band_trait_correlations.csv`.
+- `pairwise_group_transfer.csv` when ecological-scale transfer assessment was
+  enabled for the run.
 
 Use `context["files"]["nested_validation_predictions.csv"]` to open a named
 input and `context["output_dir"] / "my_result.csv"` to write a result. Spectrology
 collects regular files created in the output directory, including files in
 subdirectories. Return values must be JSON serializable (or convertible by
 `str`) and should summarize results rather than duplicate large outputs.
+
+The CSVs are supplied as paths, not in-memory data frames. For example, use
+`pandas.read_csv(context["files"]["nested_validation_predictions.csv"])` when
+pandas is installed, or Python's built-in `csv.DictReader` as shown in
+[`template.py`](template.py). The nested predictions are held-out predictions
+from this run's cross-validation. They are useful for residual inspection and
+follow-on summaries, but they are not a separate independent test set. Keep
+feature selection and tuning inside training folds when estimating performance.
+Preserve sample IDs, response units, spectral band labels, and relevant manifest
+settings in derived outputs so they remain traceable to the analysis.
 
 ## Permissions and limits
 

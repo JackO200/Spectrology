@@ -1,5 +1,5 @@
 #!/bin/bash
-# Double-click launcher: install the optional local Rasterio runtime once, then start Spectrology.
+# Double-click launcher: install Spectrology's local Python tools once, then start the app.
 set -e
 cd "$(dirname "$0")"
 trap 'status=$?; if [ "$status" -ne 0 ]; then echo "Spectrology could not finish startup (exit $status). Review the message above."; read -r -p "Press Return to close this window. " _spectrology_wait; fi' EXIT
@@ -16,8 +16,8 @@ fi
 if [ ! -x .venv/bin/python ]; then
   "$PYTHON_BIN" -m venv .venv
 fi
-if ! .venv/bin/python -c 'import rasterio, h5py' >/dev/null 2>&1; then
-  echo "Installing Spectrology's optional Rasterio runtime into the local .venv…"
+if ! .venv/bin/python -c 'import rasterio, h5py, black' >/dev/null 2>&1; then
+  echo "Installing Spectrology's local Python tools and code formatter into the local .venv…"
   .venv/bin/python -m pip install --upgrade pip
   .venv/bin/python -m pip install -r geospatial/requirements.txt
 fi
