@@ -21,6 +21,11 @@ examples/pftc6-norway/
   Bundled four-class comparison demo; no OSF download is needed for this
   short walkthrough.
 
+examples/peatland/
+  peatland-species-demo-data.js and README.md
+  Bundled 16-species differentiation and reference-classification sample.
+  Each species is represented at one site, so site and species are confounded.
+
 examples/scenes/
   neon_sjer_demo.h5 and emit_mars_rgb_demo.tif
   Small scene-viewer examples. The EMIT file is an RGB browse tile, not a
