@@ -969,8 +969,9 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
   const { ensureGeoTIFF, inspectGeoTIFF, wavelengthNm } = window.SpectrologyGeoTIFF;
   window.addEventListener('error',event=>{const message=$('#runReadiness');if(message)message.textContent=`App error: ${event.message||'Could not initialize the analysis controls.'}`;});
   const state = { spectra: null, traits: null, combinedTable:false, result: null, files: {}, inputFiles:{spectra:null,traits:null}, manifest: null, raster: null, mapResult: null, uploadState: {spectra:'empty',traits:'empty'}, responseUnits:{}, batchQueue:[], batchExports:[], batchProgress:null, activeRunConfig:null };
-  function hideResults(){const results=$('#results');results.hidden=true;results.setAttribute('aria-hidden','true');results.style.display='none';results.classList.remove('has-analysis');const custom=$('#customAnalysis');if(custom)custom.hidden=true;}
-  function showResults(){const results=$('#results');results.hidden=false;results.removeAttribute('aria-hidden');results.style.removeProperty('display');results.classList.add('has-analysis');}
+  function setOutputVisibility(visible){const results=$('#results');if(!results)return;results.hidden=!visible;results.setAttribute('aria-hidden',String(!visible));results.style.display=visible?'':'none';results.classList.toggle('has-analysis',visible);results.querySelectorAll('.output-card').forEach(card=>{card.hidden=!visible;});}
+  function hideResults(){setOutputVisibility(false);const custom=$('#customAnalysis');if(custom)custom.hidden=true;}
+  function showResults(){setOutputVisibility(true);}
   // The post-PLSR pipeline is available only through the loopback Spectrology Local service.
   let customScriptName = '', customScriptSource = '', customLocalReady = false, customJobRunning = false, customDownloadUrl = '';
   // TRY releases are user supplied and stay in memory; this index is limited to the
