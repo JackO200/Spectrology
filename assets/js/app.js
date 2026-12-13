@@ -969,7 +969,8 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
   const { ensureGeoTIFF, inspectGeoTIFF, wavelengthNm } = window.SpectrologyGeoTIFF;
   window.addEventListener('error',event=>{const message=$('#runReadiness');if(message)message.textContent=`App error: ${event.message||'Could not initialize the analysis controls.'}`;});
   const state = { spectra: null, traits: null, combinedTable:false, result: null, files: {}, inputFiles:{spectra:null,traits:null}, manifest: null, raster: null, mapResult: null, uploadState: {spectra:'empty',traits:'empty'}, responseUnits:{}, batchQueue:[], batchExports:[], batchProgress:null, activeRunConfig:null };
-  function hideResults(){const results=$('#results');results.hidden=true;results.classList.remove('has-analysis');const custom=$('#customAnalysis');if(custom)custom.hidden=true;}
+  function hideResults(){const results=$('#results');results.hidden=true;results.style.display='none';results.classList.remove('has-analysis');const custom=$('#customAnalysis');if(custom)custom.hidden=true;}
+  function showResults(){const results=$('#results');results.hidden=false;results.style.removeProperty('display');results.classList.add('has-analysis');}
   // The post-PLSR pipeline is available only through the loopback Spectrology Local service.
   let customScriptName = '', customScriptSource = '', customLocalReady = false, customJobRunning = false, customDownloadUrl = '';
   // TRY releases are user supplied and stay in memory; this index is limited to the
@@ -1439,7 +1440,7 @@ json.dumps(result, allow_nan=False)
     host.innerHTML=`<div class="applicability-table-scroll"><table class="transfer-matrix-table applicability-table"><thead><tr><th scope="col">Sample ID</th><th scope="col">Novelty ratio</th><th scope="col">PLS score distance / limit</th><th scope="col">Q residual / limit</th><th scope="col">Screen</th></tr></thead><tbody>${ordered.map(item=>`<tr><th scope="row" title="${esc(item.sample_id)}">${esc(item.sample_id)}</th><td>${fmt(item.novelty_ratio,3)}</td><td>${fmt(item.t2_ratio,3)}</td><td>${fmt(item.q_residual_ratio,3)}</td><td>${item.novelty_ratio>1?'Beyond reference':'Within reference'}</td></tr>`).join('')}</tbody></table></div>`;
   }
   function renderGroupOnly(r){
-    $('#results').classList.add('has-analysis');$('#results').hidden=false;
+    showResults();
     $('#results').querySelectorAll(':scope > *').forEach(node=>{node.hidden=!(node.matches('.results-header')||node.id==='groupAnalysisCard');});
     $('.results-actions').hidden=true;
     $('#resultSummary').textContent=r.ids.length+' matched samples · grouped spectral comparison only';
@@ -1452,7 +1453,7 @@ json.dumps(result, allow_nan=False)
     $('#results').querySelectorAll(':scope > *').forEach(node=>{if(node.id!=='groupAnalysisCard')node.hidden=false;});
     $('.results-actions').hidden=false;
     if(!customJobRunning){customDownloadUrl='';$('#customPipelineResults').hidden=true;$('#customPipelineLogDetails').hidden=true;$('#customPipelineProgress').hidden=true;$('#customPipelineState').textContent=customScriptSource?'SCRIPT READY':'READY WHEN SCRIPT SELECTED';$('#customPipelineSummary').textContent='PLSR complete. Select a script that reads the named Spectrology inputs and writes results to its output directory.';}
-    $('#results').classList.add('has-analysis');$('#results').hidden=false;
+    showResults();
     const mappingModelButton=$('#downloadMappingModel'),mappingPackageButton=$('#downloadMappingPackage');if(mappingModelButton){mappingModelButton.disabled=Boolean(r.metadataPredictors?.length);mappingModelButton.title=r.metadataPredictors?.length?'Mapping models cannot contain additional field-level predictors.':'Save coefficients, preprocessing, response labels, and spectral-axis metadata for full-resolution local raster mapping.';}if(mappingPackageButton){mappingPackageButton.disabled=Boolean(r.metadataPredictors?.length);mappingPackageButton.title=r.metadataPredictors?.length?'Local raster mapping requires a spectral-only calibration.':'Export model, band catalog, matched calibration matrix, and run record for the local raster mapper.';}
       $('#resultSummary').textContent=`${r.joined} matched samples · ${r.xCols.length} bands · ${r.xAxis.domains.join(' / ')} · nested ${r.validation==='loo'?(r.cvGroupCol?'leave-one-group-out':'leave-one-out'):(r.cvGroupCol?'repeated '+r.folds+'-fold grouped CV':'repeated '+r.folds+'-fold CV')}${r.pairwiseTransferEnabled?' · pairwise transfer assessment':''} · ${r.bestComp} final components${r.metadataPredictors?.length?` · ${r.metadataPredictors.length} additional predictors`:''}${r.applicability?' · spectral-domain reference ready':''}`;
     const trait=$('#traitSelect');trait.innerHTML=r.yCols.map((name,i)=>`<option value="${i}">${esc(name)}${r.responseUnits?.[name]?` (${esc(r.responseUnits[name])})`:''}</option>`).join('');trait.onchange=()=>{renderTrait(r,Number(trait.value));drawPairwiseTransfer(r);};
