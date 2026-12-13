@@ -27,6 +27,7 @@
       link.hidden = !available;
     });
     const hasLocalService = info?.service === 'canopy-local';
+    document.documentElement.classList.toggle('local-service-ready', hasLocalService);
     document.querySelectorAll('a[href*="trait-prediction.html"]').forEach(link => {
       link.hidden = !hasLocalService;
     });

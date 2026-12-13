@@ -562,7 +562,7 @@ html[data-theme="dark"] .dataset-cite,html[data-theme="dark"] .dataset-cite a{co
 html[data-theme="dark"] .processing-paper-grid>a{background:#202c24;border-color:#3a493e}
 html[data-theme="dark"] .processing-paper-grid b{color:#edf3ed}
 html[data-theme="dark"] .processing-paper-grid small,html[data-theme="dark"] .processing-paper-grid p{color:#bdcbbf}
-html:not(.local-runtime-ready) .engine-badge,html:not(.local-runtime-ready) a[href*="processing.html"],html:not(.local-runtime-ready) a[href*="mapping.html"]{display:none!important}
+html:not(.local-runtime-ready) .engine-badge,html:not(.local-runtime-ready) a[href*="processing.html"],html:not(.local-runtime-ready) a[href*="mapping.html"],html:not(.local-service-ready) .nav-item[href*="trait-prediction.html"]{display:none!important}
 html[data-theme="dark"] .table-head,html[data-theme="dark"] .table-preview>div:not(.table-title),html[data-theme="dark"] .data-table th,html[data-theme="dark"] .data-table td,html[data-theme="dark"] .prediction-matrix th,html[data-theme="dark"] .correlation-matrix th,html[data-theme="dark"] .correlation-matrix td{border-color:#405045}
 html[data-theme="dark"] .correlation-matrix th,html[data-theme="dark"] .prediction-matrix th,html[data-theme="dark"] .data-table th{background:#243229;color:#d2ded3}
 html[data-theme="dark"] .correlation-domain{background:#2a3d30;color:#b9d1bc}html[data-theme="dark"] .scene-spectrum-plot,html[data-theme="dark"] .chart-plot,html[data-theme="dark"] .correlation-table-scroll,html[data-theme="dark"] .prediction-matrix-scroll{background:#1a241e}
@@ -879,3 +879,20 @@ html[data-theme="dark"] .reference-results-table tbody tr.is-selected{background
 html[data-theme="dark"] .compare-spectrum-detail{background:#202c24;border-color:#4a5d4e}
 html[data-theme="dark"] .compare-spectrum-detail>p,
 html[data-theme="dark"] .compare-spectrum-legend{color:#d0ddd1}
+
+/* Scene Explorer dark-mode contrast: keep the standalone panel, upload surface,
+   status card, and explanatory note readable against the dark application shell. */
+html[data-theme="dark"] .scene-explorer{background:#1d2721;border-color:#4a5d4e;color:#e3e9e3}
+html[data-theme="dark"] .scene-explorer h2,html[data-theme="dark"] .scene-explorer .scene-card-heading h3{color:#edf3ed}
+html[data-theme="dark"] .scene-explorer .step-kicker,html[data-theme="dark"] .scene-explorer .mini-label{color:#a8c9ad}
+html[data-theme="dark"] .scene-intro,html[data-theme="dark"] .scene-explorer .scene-rgb-controls label,html[data-theme="dark"] .scene-pixel-position,html[data-theme="dark"] .scene-spectrum-note{color:#d0ddd1}
+html[data-theme="dark"] .scene-file-picker small{color:#c0cdc1}
+html[data-theme="dark"] .scene-status{background:#202c24;border-color:#536557;color:#e0e9e1}
+html[data-theme="dark"] .scene-status.error{background:#432d2a;border-color:#a86b5b;color:#ffd0c1}
+html[data-theme="dark"] .scene-rgb-controls select{background:#18221c;border-color:#536557;color:#edf3ed}
+html[data-theme="dark"] .scene-metadata>div{border-color:#3b4b40}
+html[data-theme="dark"] .scene-metadata dt{color:#a8b6aa}
+html[data-theme="dark"] .scene-metadata dd,html[data-theme="dark"] .scene-info-card details{color:#e0e9e1}
+html[data-theme="dark"] .scene-info-card pre{background:#18221c;color:#d0ddd1}
+html[data-theme="dark"] .scene-profile-legend span{background:#243229;color:#d0ddd1}
+html[data-theme="dark"] .scene-limit-note{background:#352d22;border-color:#c79469;color:#ecd9bd}
