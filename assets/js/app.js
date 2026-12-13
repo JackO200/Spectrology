@@ -1154,7 +1154,8 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
   function updateRunState(){
     const button=$('#runModel');
     const busy=state.uploadState?.spectra==='loading'||state.uploadState?.traits==='loading';
-    const check=inspectInputs();button.disabled=!check.ready||busy;
+    const check=inspectInputs(),id=$('#idColumn').value||autoSharedId(state.spectra,state.traits),hasNumericResponses=selectedResponses(id).length>0,hasCategory=Boolean($('#groupAnalysisColumn')?.value);button.disabled=!check.ready||busy;
+    button.innerHTML=hasCategory&&!hasNumericResponses?'Run classification & comparison <span>→</span>':hasCategory?'Run PLSR + group comparison <span>→</span>':hasNumericResponses?'Run PLSR analysis <span>→</span>':'Run analysis <span>→</span>';
     $('#runReadiness').textContent=busy?'Reading CSV file…':check.message;
   }
   function updateStatus(){

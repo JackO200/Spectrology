@@ -1050,3 +1050,13 @@ html[data-theme="dark"] .method-references a{color:#b8d7bb}
   .footer>a{text-align:left}
   .run-record>button{max-width:100%}
 }
+.results-section[hidden],.group-analysis-card[hidden]{display:none!important}
+
+/* The home-page reading rail gets room for long paper titles and citation strings. */
+.reading-section>.section-heading{display:grid;grid-template-columns:minmax(0,1fr);justify-content:initial;align-items:start;gap:7px}
+.reading-section>.section-heading>div{min-width:0}
+.reading-section>.section-heading>.mini-label{text-align:left}
+.reading-grid#readingTrack>a{flex-basis:calc((100% - 12px)/2);min-height:235px}
+.reading-grid#readingTrack b,.reading-grid#readingTrack small,.reading-grid#readingTrack .reading-note{overflow-wrap:anywhere;word-break:normal}
+.reading-viewport{overflow-y:hidden}
+@media(max-width:700px){.reading-grid#readingTrack>a{flex-basis:90%;min-height:220px}}
