@@ -1108,3 +1108,15 @@ html[data-theme="dark"] .imaging-spectroscopy-grid article{background:#1d2721;bo
 html[data-theme="dark"] .imaging-spectroscopy-grid article>span{color:#a8c9ad}
 html[data-theme="dark"] .imaging-spectroscopy-note a{color:#b8d7bb}
 @media(max-width:760px){.imaging-spectroscopy-heading{grid-template-columns:1fr}.imaging-spectroscopy-grid{grid-template-columns:1fr}}
+
+/* Readable supporting copy across the workflow and explanatory sections. */
+.field-hint,.help-popout[open] .field-hint,.validation-guidance{font-size:13px;line-height:1.6}
+.help-popout{font-size:13px;line-height:1.6}
+.help-popout>summary{font-size:13px}
+.group-analysis-stats p,.group-analysis-card>p,.heatmap-note,.interpret-card>p,.vip-summary-intro,.vip-summary-foot{font-size:13px;line-height:1.65}
+.card-top p,.file-meta,.upload-card .upload-caption,.aside-card>p,.workflow-guide p,.data-access-intro,.data-access-card p,.custom-intro,.custom-pipeline-card>p,.run-record p{font-size:13px;line-height:1.65}
+.method-intro,.method-foot,.plsr-reasons p,.imaging-spectroscopy-heading>p,.imaging-spectroscopy-grid p,.imaging-spectroscopy-note{font-size:14px;line-height:1.7}
+.reading-grid#readingTrack small,.reading-grid#readingTrack .reading-note,.reading-caveat{font-size:12px;line-height:1.55}
+.group-legend{font-size:12px}
+.transfer-matrix-table td small{font-size:12px;line-height:1.5}
+.custom-section .code-foot{font-size:12px;line-height:1.55}

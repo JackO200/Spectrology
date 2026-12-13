@@ -1851,9 +1851,8 @@ fig.savefig('pls_loadings.png', dpi=300, bbox_inches='tight')
     starter?.addEventListener('click',async()=>{
       starter.disabled=true;starter.textContent='Loading starter script…';
       try{
-        const response=await fetch('custom-analysis/template.py',{cache:'no-cache'});
-        if(!response.ok)throw new Error(`HTTP ${response.status}`);
-        const source=await response.text();
+        const source=$('#starterScriptTemplate')?.textContent?.trim();
+        if(!source)throw new Error('The built-in starter template is missing.');
         await acceptScript(new File([source],'spectrology_starter.py',{type:'text/x-python'}));
       }catch(error){
         $('#customScriptName').textContent=`Could not load starter script: ${error.message}`;
