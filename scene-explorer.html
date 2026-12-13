@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f4f4ed">
+  <meta name="description" content="Inspect supported hyperspectral scene metadata, false-color previews, and pixel spectra in Canopy.">
+  <title>Scene explorer · Canopy</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/styles.css">
+</head>
+<body class="secondary-page">
+<div class="app-shell">
+  <aside class="sidebar">
+    <a class="brand" href="index.html#top"><span class="brand-mark">c</span><span>canopy<span class="brand-dot">.</span></span></a>
+    <div class="workspace-label">WORKSPACE</div>
+    <nav class="side-nav" aria-label="Canopy pages">
+      <a class="nav-item" href="index.html#workflow"><span class="nav-icon">◌</span>Analysis workflow</a>
+      <a class="nav-item" href="examples.html"><span class="nav-icon">↣</span>Guided examples</a>
+      <a class="nav-item active" href="scene-explorer.html"><span class="nav-icon">▧</span>Scene explorer</a>
+      <a class="nav-item" href="try.html"><span class="nav-icon">⌕</span>TRY trait lookup</a>
+      <a class="nav-item" href="processing.html"><span class="nav-icon">⌘</span>In-house processing</a>
+      <a class="nav-item workflow-link" href="trait-prediction.html"><span class="workflow-nav-number">01</span>Trait prediction · fit model</a>
+      <a class="nav-item workflow-link" href="mapping.html"><span class="workflow-nav-number">02</span>Full-resolution mapping · apply</a>
+      <a class="nav-item" href="ace-mapping.html"><span class="nav-icon">◉</span>ACE scene classification</a>
+      <a class="nav-item" href="compare.html"><span class="nav-icon">◈</span>Reference comparison</a>
+      <a class="nav-item" href="index.html#reading"><span class="nav-icon">▤</span>Methods & reading</a>
+    </nav>
+    <div class="sidebar-bottom"><div class="field-note"><div class="note-top"><span class="tiny-leaf">✳</span> SCENE NOTE</div><p>Preview supported imagery, inspect sensor metadata, and extract pixel spectra. Full-resolution mapping is a separate local workflow.</p><a href="examples.html#data-guide">Explore scene examples <span>↗</span></a></div><div class="sidebar-meta"><span class="status-dot"></span> Browser preview · files stay on this device</div></div>
+  </aside>
+  <main id="top" class="main-content">
+    <header class="topbar"><div class="breadcrumb">SPECTRAL ECOLOGY <span>/</span> SCENE EXPLORER</div><div class="top-actions"><a class="outline-btn" href="index.html#workflow">Start a PLSR run ↗</a><button class="theme-toggle" id="themeToggle" type="button" aria-pressed="false">◐ Dark mode</button></div></header>
+    <section class="hero mapping-hero"><div class="hero-copy"><div class="eyebrow"><span class="eyebrow-line"></span> IMAGING SPECTROSCOPY · INSPECT</div><h1>Explore a spectral<br><em>scene.</em></h1><p class="hero-sub">Open a supported airborne or spaceborne scene, review its dimensions and wavelength metadata, render a false-color view, and export spectra from pixels you select.</p><div class="hero-tags"><span>↗ CUBE METADATA</span><span>◎ PIXEL SPECTRA</span><span>◈ BROWSER PREVIEW</span></div></div><div class="mapping-hero-card"><span class="settings-kicker">SCENE → SPECTRUM</span><b>HDF5 / NetCDF / GeoTIFF</b><i>→</i><b>Metadata · false-color view · point spectra</b><p>Large files and full-resolution trait maps use the local processing workflow.</p></div></section>
+<section id="sceneExplorer" class="scene-explorer" aria-labelledby="sceneTitle"><div class="section-heading"><div><div class="step-kicker">IMAGING SPECTROSCOPY · SCENE EXPLORER</div><h2 id="sceneTitle">Explore a spectral scene</h2></div><span class="mini-label">CUBE · MAP · POINT SPECTRA</span></div><p class="scene-intro">Open a supported airborne or spaceborne scene, inspect its dimensions and wavelength metadata, and click pixels to extract spectra. Supported scene previews are processed in this browser. Large scenes and full-resolution trait mapping use Canopy Local; the first load downloads <a href="https://github.com/opengeos/terrio" target="_blank" rel="noreferrer">terrio-js ↗</a> from jsDelivr. See the <a href="examples.html#cube-practice">practice scene guides ↗</a>.</p><div class="scene-upload-row"><label class="scene-file-picker" for="sceneFile"><span class="upload-cloud">↑</span><strong id="sceneFileName">Choose a hyperspectral scene</strong><span>Browse local files · .nc, .h5, .hdf5, .tif</span><small>Supported layouts: EMIT/PACE NetCDF-4, NEON AOP HDF5, and multiband GeoTIFF. The extension alone does not guarantee a compatible sensor layout.</small></label><input id="sceneFile" type="file" accept=".nc,.h5,.hdf5,.tif,.tiff,application/x-hdf5,application/netcdf,image/tiff" hidden><div id="sceneStatus" class="scene-status" role="status" aria-live="polite">No scene loaded.</div></div><div id="sceneWorkspace" class="scene-workspace" hidden><div class="scene-meta-grid"><div class="scene-map-card"><div class="scene-card-heading"><div><span class="chart-index">MAP</span><h3>RGB scene view</h3></div><span id="sceneRgbStatus" class="mini-label">CLICK A PIXEL</span></div><div class="scene-rgb-controls"><label>Red <select id="sceneRed"></select></label><label>Green <select id="sceneGreen"></select></label><label>Blue <select id="sceneBlue"></select></label></div><div class="scene-canvas-frame"><canvas id="sceneCanvas" aria-label="Hyperspectral scene RGB preview; click to extract a point spectrum"></canvas></div><div id="scenePixelPosition" class="scene-pixel-position">Click the image to extract a point spectrum.</div></div><aside class="scene-info-card"><div class="scene-card-heading"><div><span class="chart-index">INFO</span><h3>Scene metadata</h3></div></div><dl id="sceneMetadata" class="scene-metadata"></dl><details><summary>Reader metadata</summary><pre id="sceneRawMetadata"></pre></details></aside></div><div class="scene-spectrum-card"><div class="scene-card-heading"><div><span class="chart-index">SPECTRUM</span><h3 id="sceneSpectrumTitle">Point spectra</h3></div><button type="button" id="downloadSceneSpectra" class="outline-btn" disabled>↓ Export point spectra CSV</button></div><div id="sceneSpectrumPlot" class="scene-spectrum-plot" role="region" aria-label="Extracted point spectra"></div><p id="sceneSpectrumNote" class="scene-spectrum-note">Select a pixel in the map to add its spectrum. Exported rows include sample ID, source file, sensor, CRS, pixel position, available coordinates, and wavelength columns (or band numbers if metadata are unavailable).</p></div></div><p class="scene-limit-note"><b>Format and size:</b> This explorer reads documented EMIT/PACE NetCDF-4 and NEON AOP HDF5 layouts plus multiband GeoTIFF. GeoTIFF/COG uses windowed reads and is not subject to the 450 MB HDF5/NetCDF file limit. The HDF5/NetCDF reader loads files into browser memory and is limited to 450 MB and 8 million scene pixels. It does not parse arbitrary HDF5, ENVI headers, PRISMA HE5, or every vendor format. For large HDF5/NetCDF cubes, make a spatial subset or use a chunked processing backend. For predictions at every source pixel, open <a href="mapping.html">Full-resolution mapping ↗</a> in the Canopy local launcher; that workflow writes a native-grid output without resampling.</p></section>
+    <footer class="footer"><span>CANOPY · SCENE EXPLORER</span><span>Metadata · preview · pixel spectra</span><a href="#top">Back to top ↑</a></footer>
+  </main>
+</div>
+<script src="assets/js/theme.js"></script><script src="assets/js/geotiff-utils.js"></script><script src="assets/js/scene-explorer.js"></script>
+</body>
+</html>

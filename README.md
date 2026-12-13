@@ -6,7 +6,7 @@ Canopy is a spectral ecology workbench for fitting and interpreting partial leas
 
 | Workflow | Use it for | Start here |
 | --- | --- | --- |
-| Browser | PLSR from CSV/TSV/TXT, validation, plots, batch runs, and model exports | Open `index.html` or the GitHub Pages site. A network connection is needed to load the Python runtime. |
+| Browser | PLSR from CSV/TSV/TXT, validation, plots, batch runs, model exports, and supported scene previews with point spectra | Open `index.html` or `scene-explorer.html` (or the GitHub Pages site). A network connection is needed to load the Python runtime and optional scene readers. |
 | Local | Everything in the browser workflow, plus HDF5/NetCDF/GeoTIFF preparation and full-resolution mapping | Run `Canopy.command` (macOS) or `Canopy.bat` (Windows). Python 3.10+ is required; the launcher creates `.venv`, installs Rasterio, starts the local service, and opens Canopy. |
 
 The **Local tools · Rasterio** status link and links to local-only pages appear only when Canopy detects the running local service. Static browser pages cannot start Python or process large raster scenes.
@@ -45,6 +45,7 @@ Scene support depends on the GDAL-readable layout and georeferencing in the file
 ## Examples, custom analysis, and data
 
 - [`examples.html`](examples.html) provides guided practice using the AraDiv Arabidopsis spectra/traits dataset, in-browser PFTC6 Norway and Griffith spectral classification demos, compact NEON/EMIT scene examples, and local trait/raster workflows. **Download all workflow data** starts six separate downloads: the compact sample ZIP, GreenHyperSpectra reference, three Norway source tables, and a public Tanager orthorectified scene (about 1.1 GB total). The data guide identifies which workflows each input supports in browser and Canopy Local. The 6.67 GB Dryad archive is excluded; user-provided inputs remain separate.
+- [`scene-explorer.html`](scene-explorer.html) is the standalone scene page for supported browser previews, metadata inspection, and point-spectrum export. It handles compact supported HDF5/NetCDF cubes and windowed GeoTIFF previews; full-resolution mapping remains a Canopy Local workflow.
 - [`custom-analysis/README.md`](custom-analysis/README.md) documents the advanced post-PLSR Python pipeline. Canopy Local supplies the completed run’s matched data, manifest, and diagnostics to a selected `run_canopy(context)` script and collects outputs. This runs as ordinary local Python under the user's account, not in a sandbox; run only trusted code. The static browser site does not execute scripts.
 - The landing page’s **Need data?** section links to [NASA Earthdata Search](https://search.earthdata.nasa.gov/search) and Planet’s [Tanager-1 STAC catalog](https://www.planet.com/data/stac/browser/tanager-core-imagery/catalog.json).
 - TRY trait records are user-supplied. The separate `try.html` page reads a user-provided extract locally, builds a species-level mean or median response CSV, and does not connect to restricted TRY records. Follow TRY access terms and preserve source, units, and provenance.
@@ -52,7 +53,8 @@ Scene support depends on the GDAL-readable layout and georeferencing in the file
 ## Repository layout
 
 ```text
-index.html, examples.html, ...       Root-level GitHub Pages entry points
+index.html, examples.html,           Root-level GitHub Pages entry points
+scene-explorer.html, ...             including the standalone scene viewer
 assets/
   css/styles.css                     Shared visual system and dark mode
   js/                                 Browser workflows and local-service clients

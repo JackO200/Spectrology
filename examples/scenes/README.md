@@ -2,9 +2,9 @@
 
 ## NEON AOP / San Joaquin Experimental Range
 
-`neon_sjer_demo.h5` is a 100 × 100 pixel, 107-band subset for the Canopy scene explorer. It was cropped from NEON's public teaching subset for the San Joaquin Experimental Range (SJER), which itself retains every fourth band and a 500 × 500 pixel area from a 2019 NEON AOP reflectance tile. The crop retains NEON wavelength and coordinate metadata and adjusts the map origin and extent to its 100 m footprint. The compact file may be used for a lightweight browser preview, but NEON scene analysis and mapping are Local-only; the browser-only workflow cannot run that scene workflow.
+`neon_sjer_demo.h5` is a 100 × 100 pixel, 107-band subset for the Canopy scene explorer. It was cropped from NEON's public teaching subset for the San Joaquin Experimental Range (SJER), which itself retains every fourth band and a 500 × 500 pixel area from a 2019 NEON AOP reflectance tile. The crop retains NEON wavelength and coordinate metadata and adjusts the map origin and extent to its 100 m footprint. The compact file is supported in the browser Scene Explorer for metadata inspection, false-color preview, and point-spectrum extraction. Full-resolution mapping remains a Canopy Local workflow.
 
-The file is a compact scene sample, not a PLSR calibration or field-validated map. For the NEON scene workflow, use Canopy Local: the browser-only workflow cannot process the NEON scene data for mapping. The larger source tile is not included.
+The file is a compact scene sample, not a PLSR calibration or field-validated map. Open the bundled crop in Scene Explorer for browser preview and pixel spectra. Use Canopy Local to map the full native grid. The larger source tile is not included.
 
 Sources:
 
