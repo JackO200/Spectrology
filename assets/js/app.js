@@ -572,7 +572,7 @@ def _group_spectral_analysis(x_raw: np.ndarray, labels: list[str], preprocess: s
         means.append(values.mean(axis=0).tolist())
         deviations.append((values.std(axis=0, ddof=1) if len(values) > 1 else np.zeros(values.shape[1])).tolist())
     centered = x_raw - x_raw.mean(axis=0, keepdims=True)
-    u, singular, _ = np.linalg.svd(centered, full_matrices=False)
+    u, singular, right_vectors = np.linalg.svd(centered, full_matrices=False)
     scores = np.zeros((len(labels), 2), dtype=float)
     axes = min(2, len(singular))
     if axes:
@@ -622,9 +622,12 @@ def _group_spectral_analysis(x_raw: np.ndarray, labels: list[str], preprocess: s
             for actual, estimate in zip(labels, predicted):
                 confusion[classes.index(actual)][classes.index(estimate)] += 1
             accuracy = sum(confusion[i][i] for i in range(len(classes))) / len(labels)
+    loadings = np.zeros((x_raw.shape[1], 2), dtype=float)
+    if axes:
+        loadings[:, :axes] = right_vectors[:axes, :].T
     return {"column": "", "classes": classes, "counts": [counts[label] for label in classes],
             "means": means, "standardDeviations": deviations, "scores": scores.tolist(),
-            "explainedVariance": explained[:2], "bandF": [float(f_scores[i]) for i in top_bands],
+            "explainedVariance": explained[:2], "loadings": loadings.tolist(), "bandF": [float(f_scores[i]) for i in top_bands],
             "bandIndexes": [int(i) for i in top_bands], "plsdaAccuracy": accuracy,
             "plsdaFolds": fold_count if accuracy is not None else 0, "confusion": confusion,
             "sampleCount": len(labels), "sampleLabels": labels, "sampleIds": []}
@@ -1079,9 +1082,9 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     transferOptions.filter(value=>value!==group.value).forEach(value=>transferInner.add(new Option(value.startsWith('x::')?`Spectral table · ${value.slice(3)}`:value,value)));if(transferOptions.includes(oldInner)&&oldInner!==group.value)transferInner.value=oldInner;
     const response=$('#responseColumns');
     if(response){
-      $('#responseHelp').textContent='Choose one or more traits and enter each trait’s measurement unit. Units in column names such as leaf_N [mg/g] are detected automatically; check them against the source documentation. Missing values in unselected traits will not exclude a sample.';
+      $('#responseHelp').textContent='Choose measured numeric outcomes to predict from spectra (for example, leaf nitrogen or water content). PLSR predicts numeric values; use the categorical response/group selector for labels such as species or treatment. Units in headers such as leaf_N [mg/g] are detected automatically; verify them against the source documentation.';
       const old=selectedResponses(id);selectedResponseUnits();let responseBands=new Set();if(state.combinedTable&&s){try{responseBands=new Set(bandAxis(s,id,$('#axisUnits').value).columns);}catch{}}const numericTraits=t?t.headers.filter(h=>h!==id&&!responseBands.has(h)&&t.data.some(row=>numeric(row[h]))):[];response.innerHTML='';
-      if(!numericTraits.length)response.innerHTML='<span class="response-empty">No numeric response variables found.</span>';
+      if(!numericTraits.length)response.innerHTML='<span class="response-empty">No numeric outcomes found. Categorical labels can be selected in the group comparison above.</span>';
       numericTraits.forEach(value=>{const label=document.createElement('label');label.className='response-option';const input=document.createElement('input');input.type='checkbox';input.value=value;input.checked=old.includes(value)||(!old.length&&value===numericTraits[0]);input.addEventListener('change',updateStatus);const text=document.createElement('span');text.className='response-name';text.textContent=value;const unit=document.createElement('input');unit.type='text';unit.className='response-unit';unit.dataset.response=value;unit.value=state.responseUnits[value]??headerUnit(value);unit.placeholder='unit';unit.title=`Measurement unit for ${value}`;unit.setAttribute('aria-label',`Measurement unit for ${value}`);unit.addEventListener('input',()=>{state.responseUnits[value]=unit.value.trim();});label.append(input,text,unit);response.append(label);});
     }
     const metadata=$('#metadataColumns');
@@ -1550,8 +1553,10 @@ json.dumps(result, allow_nan=False)
     svg+='<text x="'+((p.l+w-p.r)/2)+'" y="'+(h-10)+'" text-anchor="middle" font-size="10" fill="#58695c">'+esc(r.xAxis.axisLabel)+'</text><text transform="translate(14 '+((p.t+h-p.b)/2)+') rotate(-90)" text-anchor="middle" font-size="10" fill="#58695c">'+esc(state.activeRunConfig?.signalMeasure||'Signal')+'</text></svg>';
     $('#groupSpectrumPlot').innerHTML=svg;$('#groupLegend').innerHTML=a.classes.map((label,g)=>'<span><i style="background:'+palette[g]+'"></i>'+esc(label)+' · n='+a.counts[g]+'</span>').join('');
     const sz=plotDimensions('#groupPcaPlot',720,300),pw=sz.w,ph=sz.h,q={l:62,r:20,t:22,b:48},xs=a.scores.map(v=>v[0]),ys=a.scores.map(v=>v[1]),xlo=Math.min(...xs),xhi=Math.max(...xs),ylo=Math.min(...ys),yhi=Math.max(...ys),xspan=xhi-xlo||1,yspan=yhi-ylo||1,px=v=>q.l+(v-(xlo-xspan*.08))/(xspan*1.16)*(pw-q.l-q.r),py=v=>ph-q.b-(v-(ylo-yspan*.08))/(yspan*1.16)*(ph-q.t-q.b);
-    let psvg='<svg viewBox="0 0 '+pw+' '+ph+'" role="img" aria-label="PCA scores colored by '+esc(a.column)+'"><line x1="'+q.l+'" y1="'+(ph-q.b)+'" x2="'+(pw-q.r)+'" y2="'+(ph-q.b)+'" stroke="#68786e"/><line x1="'+q.l+'" y1="'+q.t+'" x2="'+q.l+'" y2="'+(ph-q.b)+'" stroke="#68786e"/>';
+    let psvg='<svg viewBox="0 0 '+pw+' '+ph+'" role="img" aria-label="PCA biplot of sample scores and wavelength loadings for '+esc(a.column)+'"><defs><marker id="pcaLoadingArrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 7 3.5 0 7Z" fill="#405448"/></marker></defs><line x1="'+q.l+'" y1="'+(ph-q.b)+'" x2="'+(pw-q.r)+'" y2="'+(ph-q.b)+'" stroke="#68786e"/><line x1="'+q.l+'" y1="'+q.t+'" x2="'+q.l+'" y2="'+(ph-q.b)+'" stroke="#68786e"/>';
     a.scores.forEach((score,i)=>{const g=a.classes.indexOf(a.sampleLabels[i]);psvg+='<circle cx="'+px(score[0])+'" cy="'+py(score[1])+'" r="4" fill="'+palette[g%palette.length]+'" fill-opacity=".76"><title>'+esc(a.sampleIds[i])+' · '+esc(a.sampleLabels[i])+'</title></circle>';});
+    const loadings=(a.loadings||[]).map((v,i)=>({i,x:v[0]||0,y:v[1]||0,magnitude:Math.hypot(v[0]||0,v[1]||0)})).sort((u,v)=>v.magnitude-u.magnitude).slice(0,10),maxLX=Math.max(...loadings.map(v=>Math.abs(v.x)),1e-12),maxLY=Math.max(...loadings.map(v=>Math.abs(v.y)),1e-12),arrowScale=Math.min(xspan*.24/maxLX,yspan*.24/maxLY);
+    loadings.forEach(({i,x,y})=>{const x1=px(0),y1=py(0),x2=px(x*arrowScale),y2=py(y*arrowScale),label=String(r.xCols[i]);psvg+='<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="#405448" stroke-width="1.2" marker-end="url(#pcaLoadingArrow)"/><text x="'+(x2+4)+'" y="'+(y2-4)+'" font-size="9" fill="#405448"><title>'+esc(label)+' loading PC1 '+fmt(x,3)+' · PC2 '+fmt(y,3)+'</title>'+esc(label)+'</text>';});
     psvg+='<text x="'+((q.l+pw-q.r)/2)+'" y="'+(ph-10)+'" text-anchor="middle" font-size="10" fill="#58695c">PC1 · '+fmt((a.explainedVariance[0]||0)*100,1)+'%</text><text transform="translate(14 '+((q.t+ph-q.b)/2)+') rotate(-90)" text-anchor="middle" font-size="10" fill="#58695c">PC2 · '+fmt((a.explainedVariance[1]||0)*100,1)+'%</text>';
     psvg+='</svg>';$('#groupPcaPlot').innerHTML=psvg;
     const accuracy=a.plsdaAccuracy==null?'PLS-DA cross-validation unavailable · at least two samples per group and six total are needed.':'PLS-DA sample-level '+a.plsdaFolds+'-fold cross-validated accuracy: <b>'+fmt(a.plsdaAccuracy*100,1)+'%</b> ('+Math.round(a.plsdaAccuracy*a.sampleCount)+'/'+a.sampleCount+' correct).';
