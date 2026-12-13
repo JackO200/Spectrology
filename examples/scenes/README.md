@@ -2,9 +2,9 @@
 
 ## NEON AOP / San Joaquin Experimental Range
 
-`neon_sjer_demo.h5` is a 100 × 100 pixel, 107-band subset for the Canopy scene explorer. It was cropped from NEON's public teaching subset for the San Joaquin Experimental Range (SJER), which itself retains every fourth band and a 500 × 500 pixel area from a 2019 NEON AOP reflectance tile. The crop retains NEON wavelength and coordinate metadata and adjusts the map origin and extent to its 100 m footprint. The compact file is supported in the browser Scene Explorer for metadata inspection, false-color preview, and point-spectrum extraction. Full-resolution mapping remains a Canopy Local workflow.
+`neon_sjer_demo.h5` is a 100 × 100 pixel, 107-band subset for the Spectrology scene explorer. It was cropped from NEON's public teaching subset for the San Joaquin Experimental Range (SJER), which itself retains every fourth band and a 500 × 500 pixel area from a 2019 NEON AOP reflectance tile. The crop retains NEON wavelength and coordinate metadata and adjusts the map origin and extent to its 100 m footprint. The compact file is supported in the browser Scene Explorer for metadata inspection, false-color preview, and point-spectrum extraction. Full-resolution mapping remains a Spectrology Local workflow.
 
-The file is a compact scene sample, not a PLSR calibration or field-validated map. Open the bundled crop in Scene Explorer for browser preview and pixel spectra. Use Canopy Local to map the full native grid. The larger source tile is not included.
+The file is a compact scene sample, not a PLSR calibration or field-validated map. Open the bundled crop in Scene Explorer for browser preview and pixel spectra. Use Spectrology Local to map the full native grid. The larger source tile is not included.
 
 Sources:
 
@@ -31,7 +31,7 @@ UTM zone 50N (EPSG:32650), nodata, per-band `good_wavelengths`, and pixel-level
 cloud, cirrus, and nodata masks. The HYP grid covers about 24.3 × 25.5 km at
 30 m pixel spacing. The strip ID is `20250302_025947_00_4001_strip`.
 
-Canopy's local mapper recognizes the full `surface_reflectance` array and its
+Spectrology's local mapper recognizes the full `surface_reflectance` array and its
 HDF-EOS georeferencing. `examples/tanager/tanager1-band-centers.json` records
 only the supplied Indonesia scene's wavelength centers and quality flags; the
 1.1 GB cube is not copied into the compact sample ZIP. The all-workflow
@@ -41,7 +41,7 @@ Open Data program when reusing the scene; the Open Data catalog documents
 CC BY 4.0 terms. See the [Tanager catalog](https://www.planet.com/data/stac/browser/tanager-core-imagery/catalog.json)
 and [Planet product documentation](https://docs.planet.com/data/imagery/tanager/).
 
-To run the guided trait example, start Canopy Local and open Trait prediction.
+To run the guided trait example, start Spectrology Local and open Trait prediction.
 Load GreenHyperSpectra's labeled CSV, select Cab and Vector normalization,
 choose the Tanager-1 wavelength profile, confirm reflectance, leave the
 point-spectra file empty, fit the model, and download its mapping JSON. Then
@@ -55,8 +55,8 @@ not automatically apply the scene's cloud/cirrus masks or create a land/water
 vegetation mask. Review and apply spatial quality masks before interpreting a
 vegetation trait map.
 
-GreenHyperSpectra is an external labeled database (about 7,900 canopy spectra
-from 50 data sources) distributed under CC BY-NC 4.0. Canopy links to its
+GreenHyperSpectra is an external labeled database (about 7,900 spectrology spectra
+from 50 data sources) distributed under CC BY-NC 4.0. Spectrology links to its
 original [Hugging Face dataset](https://huggingface.co/datasets/Avatarr05/GreenHyperSpectra)
 and does not redistribute its labeled CSV. Trait predictions from a new sensor
 or region are exploratory until validated against local field measurements.

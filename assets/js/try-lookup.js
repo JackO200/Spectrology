@@ -11,7 +11,7 @@
   const numeric = value => value != null && String(value).trim() !== '' && Number.isFinite(Number(String(value).trim()));
 
   // Parse quoted delimited text without dependencies so the standalone page
-  // works from an HTML file as well as from the local Canopy launcher.
+  // works from an HTML file as well as from the local Spectrology launcher.
   function parseTable(text) {
     const first = text.split(/\r?\n/, 1)[0] || '';
     const delimiter = first.includes('\t') ? '\t' : first.includes(';') && !first.includes(',') ? ';' : ',';
@@ -182,7 +182,7 @@
     const quote = value => `"${String(value ?? '').replaceAll('"', '""')}"`;
     const csv = rows.map(row => row.map(quote).join(',')).join('\r\n');
     const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    link.download = `canopy_try_${slug}_${$('trySummary').value}.csv`; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    link.download = `spectrology_try_${slug}_${$('trySummary').value}.csv`; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     const matched = rows.slice(1).filter(row => numeric(row[2])).length;
     $('tryApplyStatus').textContent = `Downloaded response CSV · ${matched.toLocaleString()} of ${spectral.rows.length.toLocaleString()} spectral rows have a matching trait value. Unmatched rows have a blank response.`;
   }

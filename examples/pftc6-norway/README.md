@@ -26,7 +26,7 @@ The hyperspectral and trait datasets have linked but not necessarily identical s
 
 ## In-app sample
 
-The guided examples link to a compact reference-classification demo generated from the handheld spectra file (`xek87`). It contains 24 source spectra from four species and 36 wavelength columns sampled across the measured axis. Six spectra per species are selected at regular intervals through that species' source rows; four are references and two are held out for the demo. The page can load the data directly in the browser or in Canopy's local launcher, without an OSF download step.
+The guided examples link to a compact reference-classification demo generated from the handheld spectra file (`xek87`). It contains 24 source spectra from four species and 36 wavelength columns sampled across the measured axis. Six spectra per species are selected at regular intervals through that species' source rows; four are references and two are held out for the demo. The page can load the data directly in the browser or in Spectrology's local launcher, without an OSF download step.
 
 This is a spectral classification walkthrough. The separate PFTC6 trait tables do not contain matching individual sample keys for these handheld spectra, so this subset is not a paired PLSR spectra-to-traits example and must not be presented as one. The small subset is derived from the authors' public data and retains the study citation below.
 

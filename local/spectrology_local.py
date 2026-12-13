@@ -1,4 +1,4 @@
-"""Canopy's loopback-only web host and small local raster job service.
+"""Spectrology's loopback-only web host and small local raster job service.
 
 The browser continues to run compact PLSR sessions locally. This optional
 standard-library HTTP service hosts the same pages and exposes a tiny job API
@@ -6,7 +6,7 @@ for large GDAL/Rasterio work, so hyperspectral files can be processed in
 bounded windows without Pyodide or a remote server. The service binds only to
 127.0.0.1 and keeps uploads/results in a temporary directory removed at exit.
 
-Start it with ``python local/canopy_local.py --open`` or the included desktop
+Start it with ``python local/spectrology_local.py --open`` or the included desktop
 launcher. Directly opening index.html cannot start a Python process: browsers
 intentionally prevent web pages from launching arbitrary local programs.
 """
@@ -44,7 +44,7 @@ TRAIT_FILES: dict[str, dict] = {}
 CUSTOM_JOBS: dict[str, dict] = {}
 STATE_LOCK = threading.Lock()
 JOB_SEMAPHORE = threading.Semaphore(1)
-WORK_DIR = Path(tempfile.mkdtemp(prefix="canopy-local-"))
+WORK_DIR = Path(tempfile.mkdtemp(prefix="spectrology-local-"))
 CUSTOM_BUNDLE_LIMIT = 512 * 1024 * 1024
 CUSTOM_SCRIPT_LIMIT = 1 * 1024 * 1024
 CUSTOM_OUTPUT_LIMIT = 1024 * 1024 * 1024
@@ -64,7 +64,7 @@ def rasterio_info() -> dict:
 def load_preparer():
     """Import the optional Rasterio helper only when a geospatial endpoint is used."""
     module_path = ROOT / "geospatial" / "prepare_hdf5.py"
-    spec = importlib.util.spec_from_file_location("canopy_prepare_hdf5", module_path)
+    spec = importlib.util.spec_from_file_location("spectrology_prepare_hdf5", module_path)
     if spec is None or spec.loader is None:
         raise RuntimeError("The Rasterio preparation module could not be found.")
     module = importlib.util.module_from_spec(spec)
@@ -75,7 +75,7 @@ def load_preparer():
 def load_mapper():
     """Import the optional windowed PLSR raster mapper only when needed."""
     module_path = ROOT / "geospatial" / "predict_raster.py"
-    spec = importlib.util.spec_from_file_location("canopy_predict_raster", module_path)
+    spec = importlib.util.spec_from_file_location("spectrology_predict_raster", module_path)
     if spec is None or spec.loader is None:
         raise RuntimeError("The local raster prediction module could not be found.")
     module = importlib.util.module_from_spec(spec)
@@ -153,7 +153,7 @@ def load_ace_reference(path: Path, class_column: str) -> dict:
             "wavelength_headers": [header for _, header, _ in band_columns]}
 
 
-class CanopyHandler(SimpleHTTPRequestHandler):
+class SpectrologyHandler(SimpleHTTPRequestHandler):
     """Serve the static workbench plus local-only JSON, upload, job, and download routes."""
 
     def __init__(self, *args, **kwargs):
@@ -178,10 +178,10 @@ class CanopyHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
         route = urlparse(self.path)
         if route.path.startswith("/api/") and not self.local_request_allowed():
-            self.send_json({"error": "Local API requests must come from the Canopy page on this computer."}, 403)
+            self.send_json({"error": "Local API requests must come from the Spectrology page on this computer."}, 403)
             return
         if route.path == "/api/health":
-            self.send_json({"service": "canopy-local", "status": "ready", "version": "0.2.0",
+            self.send_json({"service": "spectrology-local", "status": "ready", "version": "0.2.0",
                             "rasterio": rasterio_info(), "jobs_supported": True,
                             "custom_analysis_supported": True})
             return
@@ -228,7 +228,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         if not self.local_request_allowed():
-            self.send_json({"error": "Local API requests must come from the Canopy page on this computer."}, 403)
+            self.send_json({"error": "Local API requests must come from the Spectrology page on this computer."}, 403)
             return
         route = urlparse(self.path)
         if route.path == "/api/geospatial/uploads":
@@ -270,7 +270,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
         """Stream one user-selected local file to temporary disk in bounded chunks."""
         raster = rasterio_info()
         if not raster["available"]:
-            self.send_json({"error": "Rasterio is not installed in Canopy's local environment.",
+            self.send_json({"error": "Rasterio is not installed in Spectrology's local environment.",
                             "install": raster["install"]}, 503)
             return
         try:
@@ -280,7 +280,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             free_bytes = shutil.disk_usage(WORK_DIR).free
             if remaining > free_bytes - min(256 * 1024 * 1024, free_bytes // 10):
                 raise ValueError("There is not enough free disk space for a temporary local copy of this scene.")
-            filename = safe_filename(self.headers.get("X-Canopy-Filename", "scene.h5"))
+            filename = safe_filename(self.headers.get("X-Spectrology-Filename", "scene.h5"))
             suffix = Path(filename).suffix[:12]
             if suffix.lower() not in {".h5", ".hdf5", ".nc", ".nc4", ".tif", ".tiff"}:
                 raise ValueError("Choose an HDF5, NetCDF, or GeoTIFF scene file.")
@@ -329,7 +329,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             free_bytes = shutil.disk_usage(WORK_DIR).free
             if remaining > free_bytes - min(256 * 1024 * 1024, free_bytes // 10):
                 raise ValueError("There is not enough free disk space for this temporary table upload.")
-            filename = safe_filename(self.headers.get("X-Canopy-Filename", "spectra.csv"))
+            filename = safe_filename(self.headers.get("X-Spectrology-Filename", "spectra.csv"))
             suffix = Path(filename).suffix.lower()
             if suffix not in {".csv", ".tsv", ".txt"}:
                 raise ValueError("Choose a CSV, TSV, or delimited TXT table.")
@@ -365,7 +365,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             if not unknown and wavelength_profile != "tanager1":
                 raise ValueError("Upload a table of unknown spectra, or choose the Tanager-1 scene profile.")
             predictor_path = ROOT / "local" / "trait_prediction.py"
-            spec = importlib.util.spec_from_file_location("canopy_trait_prediction", predictor_path)
+            spec = importlib.util.spec_from_file_location("spectrology_trait_prediction", predictor_path)
             if spec is None or spec.loader is None:
                 raise RuntimeError("The local trait prediction module could not be loaded.")
             module = importlib.util.module_from_spec(spec)
@@ -414,13 +414,13 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             record = {"job_id": job_id, "kind": "custom_analysis", "state": "queued",
                       "stage": "queued", "progress": 0,
                       "message": "Custom pipeline received; waiting for the local Python runtime.",
-                      "created": time.time(), "script_name": "canopy_custom.py",
+                      "created": time.time(), "script_name": "spectrology_custom.py",
                       "job_dir": job_dir, "bundle_path": bundle_path}
             with STATE_LOCK:
                 CUSTOM_JOBS[job_id] = record
             threading.Thread(target=self.run_custom_analysis_job,
                              args=(job_id, bundle_path, job_dir), daemon=True,
-                             name=f"canopy-custom-{job_id[:8]}").start()
+                             name=f"spectrology-custom-{job_id[:8]}").start()
             self.send_json({"job_id": job_id, "state": "queued",
                             "status_url": f"/api/custom-analysis/jobs/{job_id}",
                             "download_url": f"/api/custom-analysis/jobs/{job_id}/download"}, 202)
@@ -440,7 +440,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
         output_dir = job_dir / "outputs"
         inputs_dir.mkdir(parents=True, exist_ok=False)
         output_dir.mkdir(parents=True, exist_ok=True)
-        script_path = job_dir / "canopy_custom.py"
+        script_path = job_dir / "spectrology_custom.py"
         required_inputs = {"run_manifest.json", "matched_raw_spectra.csv", "matched_responses.csv",
                           "nested_validation_predictions.csv"}
         seen: set[str] = set()
@@ -469,7 +469,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
                 if member.compress_size and member.file_size / member.compress_size > 1000:
                     raise ValueError("The bundle has an unusually high compression ratio and was rejected.")
 
-                if relative.parts == ("canopy_custom.py",):
+                if relative.parts == ("spectrology_custom.py",):
                     if member.file_size > CUSTOM_SCRIPT_LIMIT:
                         raise ValueError("The custom Python script exceeds the 1 MB limit.")
                     target_path = script_path
@@ -480,12 +480,12 @@ class CanopyHandler(SimpleHTTPRequestHandler):
                         raise ValueError("An input file name contains unsupported path characters.")
                     target_path = inputs_dir / filename
                 else:
-                    raise ValueError("The bundle may contain only canopy_custom.py and flat files under inputs/.")
+                    raise ValueError("The bundle may contain only spectrology_custom.py and flat files under inputs/.")
 
                 with archive.open(member, "r") as source, target_path.open("wb") as target:
                     shutil.copyfileobj(source, target, length=UPLOAD_CHUNK_BYTES)
         if not script_seen:
-            raise ValueError("The bundle is missing canopy_custom.py.")
+            raise ValueError("The bundle is missing spectrology_custom.py.")
         missing = required_inputs - {PurePosixPath(name).name for name in seen if name.startswith("inputs/")}
         if missing:
             raise ValueError("The bundle is missing required PLSR input files: " + ", ".join(sorted(missing)))
@@ -530,7 +530,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             logs_path = job_dir / "custom_run.log"
             with STATE_LOCK:
                 CUSTOM_JOBS[job_id].update(stage="running_script", progress=15,
-                                           message="Running canopy_custom.py in Canopy Local's Python environment.")
+                                           message="Running spectrology_custom.py in Spectrology Local's Python environment.")
             runner = ROOT / "custom-analysis" / "runner.py"
             environment = {key: value for key, value in os.environ.items()
                            if key.upper() in {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR"}}
@@ -551,7 +551,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
                 summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
             except (OSError, json.JSONDecodeError):
                 summary = {"note": "The script returned a summary that could not be read as JSON."}
-            archive_path = job_dir / "canopy_custom_outputs.zip"
+            archive_path = job_dir / "spectrology_custom_outputs.zip"
             with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
                 for item in output_files:
                     archive.write(item["path"], arcname=item["name"])
@@ -599,7 +599,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "application/zip")
         self.send_header("Content-Length", str(archive_path.stat().st_size))
-        self.send_header("Content-Disposition", 'attachment; filename="canopy_custom_analysis_outputs.zip"')
+        self.send_header("Content-Disposition", 'attachment; filename="spectrology_custom_analysis_outputs.zip"')
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         with archive_path.open("rb") as source:
@@ -640,7 +640,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             index = int(request.get("subdataset", 0))
             if index < 0 or index > len(upload["subdatasets"]):
                 raise ValueError("The selected subdataset number is not available in this file.")
-            output_name = safe_filename(request.get("output_name", "canopy_prepared_scene.tif"), "scene.tif")
+            output_name = safe_filename(request.get("output_name", "spectrology_prepared_scene.tif"), "scene.tif")
             if Path(output_name).suffix.lower() not in {".tif", ".tiff"}:
                 output_name += ".tif"
             job_id = str(uuid.uuid4())
@@ -651,7 +651,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             with STATE_LOCK:
                 JOBS[job_id] = job
             threading.Thread(target=self.run_job, args=(job_id, upload, index, request, output_path),
-                             daemon=True, name=f"canopy-raster-{job_id[:8]}").start()
+                             daemon=True, name=f"spectrology-raster-{job_id[:8]}").start()
             self.send_json({"job_id": job_id, "state": "queued", "message": job["message"]}, 202)
         except (ValueError, TypeError, json.JSONDecodeError) as exc:
             self.send_json({"error": str(exc)}, 400)
@@ -688,8 +688,8 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             job_id = str(uuid.uuid4())
             output_path = WORK_DIR / f"classification-{job_id}.tif"
             with STATE_LOCK:
-                JOBS[job_id] = {"job_id": job_id, "kind": "ace_classification", "state": "queued", "stage": "queued", "progress": 0, "message": "ACE references validated; waiting for a processing slot.", "filename": safe_filename(request.get("output_name", "canopy_ace_classes.tif")), "created": time.time()}
-            threading.Thread(target=self.run_ace_job, args=(job_id, upload, index, request, model, output_path), daemon=True, name=f"canopy-ace-{job_id[:8]}").start()
+                JOBS[job_id] = {"job_id": job_id, "kind": "ace_classification", "state": "queued", "stage": "queued", "progress": 0, "message": "ACE references validated; waiting for a processing slot.", "filename": safe_filename(request.get("output_name", "spectrology_ace_classes.tif")), "created": time.time()}
+            threading.Thread(target=self.run_ace_job, args=(job_id, upload, index, request, model, output_path), daemon=True, name=f"spectrology-ace-{job_id[:8]}").start()
             self.send_json({"job_id": job_id, "state": "queued", "message": "ACE classification queued."}, 202)
         except (ValueError, TypeError, json.JSONDecodeError) as exc:
             self.send_json({"error": str(exc)}, 400)
@@ -795,7 +795,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
                 raise ValueError("The selected raster subdataset is not available.")
             model = request.get("model")
             if not isinstance(model, dict):
-                raise ValueError("Choose a Canopy mapping-model JSON file.")
+                raise ValueError("Choose a Spectrology mapping-model JSON file.")
             mapper = load_mapper()
             mapper.validate_model(model)
             raw_response_indices = request.get("response_indices")
@@ -806,7 +806,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             response_indices = list(dict.fromkeys(int(value) for value in raw_response_indices))
             if any(not 0 <= value < len(model["response_names"]) for value in response_indices):
                 raise ValueError("One or more selected traits are not contained in the saved model.")
-            output_name = safe_filename(request.get("output_name", "canopy_trait_predictions.tif"), "canopy_trait_predictions.tif")
+            output_name = safe_filename(request.get("output_name", "spectrology_trait_predictions.tif"), "spectrology_trait_predictions.tif")
             if Path(output_name).suffix.lower() not in {".tif", ".tiff"}:
                 output_name += ".tif"
             job_id = str(uuid.uuid4())
@@ -818,7 +818,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             with STATE_LOCK:
                 JOBS[job_id] = job
             threading.Thread(target=self.run_map_job, args=(job_id, upload, index, request, output_path),
-                             daemon=True, name=f"canopy-map-{job_id[:8]}").start()
+                             daemon=True, name=f"spectrology-map-{job_id[:8]}").start()
             self.send_json({"job_id": job_id, "state": "queued", "message": job["message"]}, 202)
         except (ValueError, TypeError, json.JSONDecodeError) as exc:
             self.send_json({"error": str(exc)}, 400)
@@ -852,7 +852,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
                           "response_indices": response_indices, "response_index": response_indices[0],
                           "value_scale": float(request.get("value_scale", 1.0)),
                           "value_offset": float(request.get("value_offset", 0.0)),
-                          "summary": summary, "filename": safe_filename(request.get("output_name", "canopy_trait_prediction.tif"))}
+                          "summary": summary, "filename": safe_filename(request.get("output_name", "spectrology_trait_prediction.tif"))}
             with STATE_LOCK:
                 MAPS[map_id] = map_record
                 JOBS[job_id].update(state="complete", stage="complete", progress=100,
@@ -907,7 +907,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             self.send_header("Content-Length", str(len(payload)))
             self.send_header("Cache-Control", "no-store")
             for key, value in metadata.items():
-                self.send_header("X-Canopy-" + key.replace("_", "-"), str(value))
+                self.send_header("X-Spectrology-" + key.replace("_", "-"), str(value))
             self.end_headers()
             self.wfile.write(payload)
         except Exception as exc:
@@ -928,7 +928,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             self.send_header("Content-Length", str(len(payload)))
             self.send_header("Cache-Control", "no-store")
             for key, value in metadata.items():
-                self.send_header("X-Canopy-" + key.replace("_", "-"), str(value))
+                self.send_header("X-Spectrology-" + key.replace("_", "-"), str(value))
             self.end_headers()
             self.wfile.write(payload)
         except Exception as exc:
@@ -989,7 +989,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             if factor < 1:
                 raise ValueError("The decimation factor must be a positive integer.")
             bands_text = str(request.get("bands", "")).strip()
-            output_name = safe_filename(request.get("output_name", "canopy_prepared_scene.tif"), "scene.tif")
+            output_name = safe_filename(request.get("output_name", "spectrology_prepared_scene.tif"), "scene.tif")
             with import_rasterio().open(source_target) as source:
                 indexes = [int(value.strip()) for value in bands_text.split(",") if value.strip()] if bands_text else list(range(1, source.count + 1))
                 if not indexes or any(value < 1 or value > source.count for value in indexes):
@@ -1010,7 +1010,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
                             "rasterio": rasterio_info(), "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
             with STATE_LOCK:
                 JOBS[job_id].update(state="complete", stage="complete", progress=100,
-                                    message="GeoTIFF is ready to download and open in Canopy.",
+                                    message="GeoTIFF is ready to download and open in Spectrology.",
                                     summary=summary, download_url=f"/api/geospatial/download/{job_id}",
                                     output_path=output_path)
         except Exception as exc:
@@ -1024,7 +1024,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
         with STATE_LOCK:
             job = JOBS.get(job_id)
             output_path = job.get("output_path") if job and job.get("state") == "complete" else None
-            filename = job.get("filename", "canopy_scene.tif") if job else "canopy_scene.tif"
+            filename = job.get("filename", "spectrology_scene.tif") if job else "spectrology_scene.tif"
         if not output_path or not output_path.exists():
             self.send_json({"error": "The output for this local job is not ready or has expired."}, 404)
             return
@@ -1038,7 +1038,7 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             shutil.copyfileobj(source, self.wfile, length=UPLOAD_CHUNK_BYTES)
 
     def log_message(self, format, *args):
-        sys.stderr.write(f"[Canopy local] {self.address_string()} {format % args}\n")
+        sys.stderr.write(f"[Spectrology local] {self.address_string()} {format % args}\n")
 
 
 def import_rasterio():
@@ -1075,19 +1075,19 @@ def cleanup():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Start Canopy's loopback-only local web app and raster job service.")
+    parser = argparse.ArgumentParser(description="Start Spectrology's loopback-only local web app and raster job service.")
     parser.add_argument("--host", default=HOST, help="Loopback host only; other network interfaces are not supported.")
     parser.add_argument("--port", type=int, default=PORT)
-    parser.add_argument("--open", action="store_true", help="Open the local Canopy page in the default browser.")
+    parser.add_argument("--open", action="store_true", help="Open the local Spectrology page in the default browser.")
     args = parser.parse_args()
     if args.host not in {"127.0.0.1", "localhost"}:
-        raise SystemExit("For safety, Canopy local mode can bind only to 127.0.0.1.")
+        raise SystemExit("For safety, Spectrology local mode can bind only to 127.0.0.1.")
     try:
-        server = ThreadingHTTPServer((HOST, args.port), CanopyHandler)
+        server = ThreadingHTTPServer((HOST, args.port), SpectrologyHandler)
     except OSError as exc:
-        raise SystemExit(f"Canopy could not start on http://{HOST}:{args.port}: {exc}") from exc
+        raise SystemExit(f"Spectrology could not start on http://{HOST}:{args.port}: {exc}") from exc
     url = f"http://{HOST}:{args.port}/index.html"
-    print(f"Canopy local app: {url}")
+    print(f"Spectrology local app: {url}")
     print("Local files stay on this computer. Press Ctrl-C in this terminal to stop.")
     status = rasterio_info()
     print(f"Rasterio: {status.get('version') if status['available'] else 'not installed (browser PLSR still works)'}")
@@ -1096,7 +1096,7 @@ def main():
     try:
         server.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:
-        print("\nStopping Canopy local app…")
+        print("\nStopping Spectrology local app…")
     finally:
         server.server_close()
         cleanup()

@@ -4,4 +4,4 @@
 
 Citation: Griffith, D. M. (2023). *Dataset: Variation in leaf reflectance spectra across the California flora partitioned by evolutionary history, geographic origin, and deep time* (Version 1) [Dataset]. Zenodo. https://doi.org/10.5281/zenodo.7537164
 
-The dataset describes leaf reflectance measurements collected in a common garden with an ASD Fieldspec instrument and leaf clip. This compact subset is provided under the dataset's CC BY 4.0 license. Cite the source dataset when reusing it. The demo is for exercising Canopy's comparison interface; five held-out samples do not provide a robust or generalizable estimate of classification performance.
+The dataset describes leaf reflectance measurements collected in a common garden with an ASD Fieldspec instrument and leaf clip. This compact subset is provided under the dataset's CC BY 4.0 license. Cite the source dataset when reusing it. The demo is for exercising Spectrology's comparison interface; five held-out samples do not provide a robust or generalizable estimate of classification performance.

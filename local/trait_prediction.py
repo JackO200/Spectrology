@@ -1,6 +1,6 @@
 """Local GreenHyperSpectra reference PLSR fitting and spectrum prediction.
 
-The reference table is selected by the user and stays in Canopy's temporary
+The reference table is selected by the user and stays in Spectrology's temporary
 local workspace. This module uses NumPy and the labeled CSV's published
 ``dataset`` source groups to report a grouped out-of-source validation score.
 """

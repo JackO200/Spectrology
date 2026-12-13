@@ -1,6 +1,6 @@
-# Local raster preparation for Canopy
+# Local raster preparation for Spectrology
 
-Canopy's static browser page cannot load Python packages or remove the current
+Spectrology's static browser page cannot load Python packages or remove the current
 450 MB in-memory limit for mission HDF5/NetCDF scene viewing. This optional
 command-line helper uses Rasterio/GDAL to inspect GDAL-readable subdatasets,
 crop them, optionally reduce spatial resolution, and write a tiled GeoTIFF in
@@ -46,7 +46,7 @@ CRS. Omitting `--bounds` retains the whole scene. Omitting `--factor` keeps
 native spatial resolution. For example:
 
 ```sh
-python geospatial/prepare_hdf5.py path/to/scene.h5 canopy_scene.tif \
+python geospatial/prepare_hdf5.py path/to/scene.h5 spectrology_scene.tif \
   --subdataset 3 \
   --bounds 500000 7100000 501000 7101000 \
   --factor 2
@@ -56,7 +56,7 @@ The tool reads and writes 256×256 output windows. A factor of 2 approximately
 halves each spatial dimension; the output GeoTIFF retains the selected bands,
 georeferencing, nodata value, tags, and band descriptions when available.
 Overviews are added for interactive display. The JSON summary reports source
-and output dimensions, crop window, transform, bands, and CRS. Canopy can then
+and output dimensions, crop window, transform, bands, and CRS. Spectrology can then
 open the GeoTIFF for scene preview and spatial prediction without the HDF5
 whole-file reader limit.
 
@@ -71,7 +71,7 @@ whole-file reader limit.
   the study protocol and manifest.
 - CRS bounds must use the input subdataset's CRS. The helper does not reproject.
 - Check wavelength metadata, reflectance scale factors, bad-band lists, and
-  quality masks independently. If Canopy cannot read wavelength labels from
+  quality masks independently. If Spectrology cannot read wavelength labels from
   the output, verify identical band order before mapping.
 - The output is tiled GeoTIFF with overviews. Use GDAL's COG driver separately
   if a formal Cloud Optimized GeoTIFF is needed for remote range access.
@@ -79,21 +79,21 @@ whole-file reader limit.
 ## Spectral correction workflows
 
 For airborne/spaceborne imaging spectroscopy corrections and transforms, see
-the separate [Canopy in-house processing guide](../processing.html), which
+the separate [Spectrology in-house processing guide](../processing.html), which
 documents HyTools. HyTools supports ENVI, NEON AOP HDF5, EMIT NetCDF, and AVIRIS
 NetCDF workflows, including spectral resampling, BRDF/topographic correction,
 sunglint correction, masking, and chunk/pixel extraction. It is a separate
-Python package; Canopy does not import or execute it inside the browser.
+Python package; Spectrology does not import or execute it inside the browser.
 
 
-## Native-resolution PLSR mapping in Canopy
+## Native-resolution PLSR mapping in Spectrology
 
-The optional local service can apply a saved Canopy PLSR model to every valid
-pixel in a georeferenced scene. Run Canopy with `Canopy.command` (macOS) or
-`Canopy.bat` (Windows), fit a spectral-only PLSR model in the browser, and save
+The optional local service can apply a saved Spectrology PLSR model to every valid
+pixel in a georeferenced scene. Run Spectrology with `Spectrology.command` (macOS) or
+`Spectrology.bat` (Windows), fit a spectral-only PLSR model in the browser, and save
 the reusable mapping JSON from its results. Open `mapping.html`, select that
 model and a GDAL-readable NetCDF image subdataset or a multiband GeoTIFF. For
-Tanager ortho surface-reflectance HDF5, Canopy selects the full documented
+Tanager ortho surface-reflectance HDF5, Spectrology selects the full documented
 `HDFEOS/GRIDS/HYP/Data Fields/surface_reflectance` cube automatically instead
 of treating a GDAL one-band subdataset as the spectrum. Choose the response and
 set any required source-value scale/offset.
@@ -101,7 +101,7 @@ set any required source-value scale/offset.
 `predict_raster.py` processes spatial windows from disk and writes a Float32
 prediction band with the source dimensions, CRS, and affine transform. It
 builds display overviews without changing the native prediction grid. If
-Tanager band centers differ from the calibration axis, Canopy interpolates
+Tanager band centers differ from the calibration axis, Spectrology interpolates
 spectra onto the calibration wavelengths only within the shared range; it
 does not extrapolate. This interpolation does not model each sensor band's
 full spectral response, so sensor-transfer validation remains necessary. The
@@ -111,7 +111,7 @@ Source and output files are temporary and deleted when the local service exits;
 download the map before closing the launcher.
 
 Most sources must already have a CRS and affine transform. Orthorectified
-Tanager HDF-EOS5 scenes are an exception: Canopy reads their `HYP` grid's EPSG
+Tanager HDF-EOS5 scenes are an exception: Spectrology reads their `HYP` grid's EPSG
 code and corner coordinates from `HDFEOS INFORMATION/StructMetadata.0` and
 applies that native grid to the prediction output if GDAL omits it. Install the
 optional `h5py` dependency for this fallback. Raw swaths with only

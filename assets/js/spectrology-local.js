@@ -38,7 +38,7 @@
       const request = new XMLHttpRequest();
       request.open('POST', '/api/geospatial/uploads');
       request.setRequestHeader('Content-Type', 'application/octet-stream');
-      request.setRequestHeader('X-Canopy-Filename', encodeURIComponent(file.name));
+      request.setRequestHeader('X-Spectrology-Filename', encodeURIComponent(file.name));
       request.upload.onprogress = event => {
         if (event.lengthComputable) elements.uploadMeta.textContent = `Sending to local service · ${Math.round(event.loaded / event.total * 100)}% · ${(file.size / 1e9).toFixed(2)} GB`;
       };
@@ -48,7 +48,7 @@
         if (request.status >= 200 && request.status < 300) resolve(value);
         else reject(new Error(value.error || `Local upload failed (${request.status}).`));
       };
-      request.onerror = () => reject(new Error('Could not connect to the local processing service. Start Canopy.command and retry.'));
+      request.onerror = () => reject(new Error('Could not connect to the local processing service. Start Spectrology.command and retry.'));
       request.send(file);
     });
   }
@@ -92,23 +92,23 @@
   }
   async function checkService() {
     if (location.protocol === 'file:') {
-      status('Directly opening index.html still supports browser PLSR. To start Python/Rasterio, double-click Canopy.command (macOS/Linux) or Canopy.bat (Windows); a browser page cannot launch a local process.', 'warning');
-      elements.message.textContent = 'Start Canopy with its local launcher, then return to this processing page.';
+      status('Directly opening index.html still supports browser PLSR. To start Python/Rasterio, double-click Spectrology.command (macOS/Linux) or Spectrology.bat (Windows); a browser page cannot launch a local process.', 'warning');
+      elements.message.textContent = 'Start Spectrology with its local launcher, then return to this processing page.';
       elements.state.textContent = 'LAUNCHER REQUIRED';
       return;
     }
     try {
       const info = await api('/api/health');
-      if (info.service !== 'canopy-local') throw new Error('This is the static browser version, not the local Canopy service.');
-      if (!info.rasterio?.available) throw new Error('The local web app is running, but Rasterio is missing. Start with Canopy.command to install its optional local dependency.');
+      if (info.service !== 'spectrology-local') throw new Error('This is the static browser version, not the local Spectrology service.');
+      if (!info.rasterio?.available) throw new Error('The local web app is running, but Rasterio is missing. Start with Spectrology.command to install its optional local dependency.');
       localReady = true;
       elements.file.disabled = false;
       elements.state.textContent = 'LOCAL READY';
       status(`Local engine ready · Rasterio ${info.rasterio.version} · GDAL ${info.rasterio.gdal} · files stay on this computer.`, 'success');
       elements.message.textContent = 'Choose a large HDF5, NetCDF, or GeoTIFF scene to inspect it locally.';
     } catch (error) {
-      status(`${error.message} Use Canopy.command or Canopy.bat in the project folder to launch the local app.`, 'warning');
-      elements.message.textContent = 'The HTML page cannot start Python itself; the launcher starts the local service and opens Canopy.';
+      status(`${error.message} Use Spectrology.command or Spectrology.bat in the project folder to launch the local app.`, 'warning');
+      elements.message.textContent = 'The HTML page cannot start Python itself; the launcher starts the local service and opens Spectrology.';
       elements.state.textContent = 'SERVICE OFF';
     }
   }
@@ -156,7 +156,7 @@
     }
     const request = {
       upload_id: uploadId, subdataset: Number(elements.subdataset.value),
-      output_name: elements.outputName.value || 'canopy_prepared_scene.tif',
+      output_name: elements.outputName.value || 'spectrology_prepared_scene.tif',
       factor: Number(elements.factor.value), resampling: elements.resampling.value,
       bands: elements.bands.value.trim(), bounds
     };
@@ -165,7 +165,7 @@
     elements.progress.hidden = false;
     elements.bar.style.width = '3%';
     elements.progressText.textContent = 'Validating the selected subdataset and queueing a local job…';
-    elements.message.textContent = 'Canopy is preparing the selected raster windows.';
+    elements.message.textContent = 'Spectrology is preparing the selected raster windows.';
     try {
       const queued = await api('/api/geospatial/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request) });
       let job;
@@ -183,7 +183,7 @@
       elements.download.href = job.download_url;
       elements.download.download = job.filename;
       elements.result.hidden = false;
-      elements.message.textContent = 'Preparation complete. Download the GeoTIFF and open it in the Canopy scene explorer or mapping workflow.';
+      elements.message.textContent = 'Preparation complete. Download the GeoTIFF and open it in the Spectrology scene explorer or mapping workflow.';
       elements.state.textContent = 'COMPLETE';
     } catch (error) {
       elements.message.textContent = error.message;

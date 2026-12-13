@@ -1,7 +1,7 @@
-"""Load one user-selected Canopy pipeline and write its returned summary.
+"""Load one user-selected Spectrology pipeline and write its returned summary.
 
 This is only an adapter: the selected script runs as a normal child Python
-process under the same operating-system account as Canopy Local. It is not a
+process under the same operating-system account as Spectrology Local. It is not a
 security sandbox. See README.md before running code from another source.
 """
 
@@ -14,7 +14,7 @@ from pathlib import Path
 
 
 def main() -> int:
-    """Load ``run_canopy(context)`` and persist a JSON-safe return value."""
+    """Load ``run_spectrology(context)`` and persist a JSON-safe return value."""
     if len(sys.argv) != 4:
         raise SystemExit("Usage: runner.py SCRIPT INPUT_DIRECTORY OUTPUT_DIRECTORY")
 
@@ -24,14 +24,14 @@ def main() -> int:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     files = {path.name: path for path in input_dir.iterdir() if path.is_file()}
 
-    spec = importlib.util.spec_from_file_location("canopy_user_pipeline", script_path)
+    spec = importlib.util.spec_from_file_location("spectrology_user_pipeline", script_path)
     if spec is None or spec.loader is None:
-        raise RuntimeError("Canopy could not load the selected Python script.")
+        raise RuntimeError("Spectrology could not load the selected Python script.")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    pipeline = getattr(module, "run_canopy", None)
+    pipeline = getattr(module, "run_spectrology", None)
     if not callable(pipeline):
-        raise RuntimeError("The script must define a callable run_canopy(context) function.")
+        raise RuntimeError("The script must define a callable run_spectrology(context) function.")
 
     context = {
         "run_id": manifest.get("created_at", "unknown"),

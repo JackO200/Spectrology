@@ -1,6 +1,6 @@
-/* Shared Canopy appearance controls and runtime-aware links to local raster tools. */
+/* Shared Spectrology appearance controls and runtime-aware links to local raster tools. */
 (() => {
-  const key = 'canopy-theme';
+  const key = 'spectrology-theme';
   let stored = null;
   try { stored = localStorage.getItem(key); } catch {}
   const preferred = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
@@ -26,7 +26,7 @@
     document.querySelectorAll('a[href*="processing.html"], a[href*="mapping.html"]').forEach(link => {
       link.hidden = !available;
     });
-    const hasLocalService = info?.service === 'canopy-local';
+    const hasLocalService = info?.service === 'spectrology-local';
     document.documentElement.classList.toggle('local-service-ready', hasLocalService);
     document.querySelectorAll('a[href*="trait-prediction.html"]').forEach(link => {
       link.hidden = !hasLocalService;
@@ -36,7 +36,7 @@
     badge.hidden = !available;
     if (available) {
       badge.textContent = `Local tools · Rasterio ${info.rasterio.version} ↗`;
-      badge.title = 'The Canopy local service is running. Open local preparation and full-resolution mapping tools.';
+      badge.title = 'The Spectrology local service is running. Open local preparation and full-resolution mapping tools.';
     }
   }
 
@@ -54,7 +54,7 @@
       if (!response.ok) throw new Error('unavailable');
       return response.json();
     }).then(info => {
-      const ready = info.service === 'canopy-local' && Boolean(info.rasterio?.available);
+      const ready = info.service === 'spectrology-local' && Boolean(info.rasterio?.available);
       setLocalToolsAvailable(ready, info);
     }).catch(() => setLocalToolsAvailable(false));
   }

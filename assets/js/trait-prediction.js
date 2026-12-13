@@ -69,11 +69,11 @@
     return new Promise((resolve, reject) => {
       const request = new XMLHttpRequest();
       request.open('POST', '/api/trait-prediction/files');
-      request.setRequestHeader('X-Canopy-Filename', encodeURIComponent(file.name));
+      request.setRequestHeader('X-Spectrology-Filename', encodeURIComponent(file.name));
       request.upload.onprogress = event => {
         if (event.lengthComputable) statusElement.textContent = `Uploading ${file.name} · ${Math.round(event.loaded / event.total * 100)}%`;
       };
-      request.onerror = () => reject(new Error('Upload failed. Confirm Canopy Local is running and try again.'));
+      request.onerror = () => reject(new Error('Upload failed. Confirm Spectrology Local is running and try again.'));
       request.onload = () => {
         let body;
         try { body = JSON.parse(request.responseText); } catch { reject(new Error('The local service returned an unreadable upload response.')); return; }
@@ -154,7 +154,7 @@
       ui.downloadCsv.disabled = !result.unknown_spectra;
       renderMetrics(result);
       ui.results.hidden = false;
-      setStatus(ui.service, 'Trait predictions are ready. Download the CSV or mapping model before closing Canopy.', 'success');
+      setStatus(ui.service, 'Trait predictions are ready. Download the CSV or mapping model before closing Spectrology.', 'success');
     } catch (error) {
       setStatus(ui.service, error.message, 'error');
       ui.progressText.textContent = error.message;
@@ -167,12 +167,12 @@
     buildTraitOptions();
     try {
       const response = await fetch('/api/health', { cache: 'no-store' });
-      if (!response.ok) throw new Error('Local service unavailable. Start Canopy.command or Canopy.bat.');
+      if (!response.ok) throw new Error('Local service unavailable. Start Spectrology.command or Spectrology.bat.');
       const health = await response.json();
-      if (health.service !== 'canopy-local') throw new Error('GreenHyperSpectra trait prediction requires Canopy Local.');
+      if (health.service !== 'spectrology-local') throw new Error('GreenHyperSpectra trait prediction requires Spectrology Local.');
       ui.engine.textContent = 'LOCAL ENGINE READY';
       ui.engine.classList.add('is-ready');
-      ui.service.textContent = `Canopy Local ${health.version} is ready. The labeled reference (about 174 MB) and your spectra are processed on this computer.`;
+      ui.service.textContent = `Spectrology Local ${health.version} is ready. The labeled reference (about 174 MB) and your spectra are processed on this computer.`;
       ui.reference.disabled = false; ui.unknown.disabled = false;
       ui.preprocessing.disabled = false; ui.profile.disabled = false;
     } catch (error) {
@@ -189,10 +189,10 @@
     ui.clearTraits.addEventListener('click', () => setTraitSelection(false));
     ui.run.addEventListener('click', run);
     ui.downloadCsv.addEventListener('click', () => {
-      if (lastResult) download(`canopy_${lastResult.trait_keys.join('_')}_putative_predictions.csv`, lastResult.predictions_csv, 'text/csv');
+      if (lastResult) download(`spectrology_${lastResult.trait_keys.join('_')}_putative_predictions.csv`, lastResult.predictions_csv, 'text/csv');
     });
     ui.downloadModel.addEventListener('click', () => {
-      if (lastResult) download(`canopy_${lastResult.trait_keys.join('_')}_greenhyperspectra_mapping_model.json`, JSON.stringify(lastResult.mapping_model, null, 2), 'application/json');
+      if (lastResult) download(`spectrology_${lastResult.trait_keys.join('_')}_greenhyperspectra_mapping_model.json`, JSON.stringify(lastResult.mapping_model, null, 2), 'application/json');
     });
   }
   init();

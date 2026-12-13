@@ -42,7 +42,7 @@
     const response = await fetch(path, { cache: 'no-store', ...options });
     const contentType = response.headers.get('content-type') || '';
     const value = contentType.includes('application/json') ? await response.json() : null;
-    if (!response.ok) throw new Error(value?.error || `Local Canopy service returned ${response.status}.`);
+    if (!response.ok) throw new Error(value?.error || `Local Spectrology service returned ${response.status}.`);
     return { response, value };
   }
   function setReadyMessage() {
@@ -68,7 +68,7 @@
       ? modelNm.map((value, index) => value >= sceneRangeNm[0] && value <= sceneRangeNm[1] ? index : -1).filter(index => index >= 0)
       : [];
     const bandOrderMatchPossible = Boolean(modelBandCount && sceneBandCount === modelBandCount);
-    if (!localReady) message = 'Start Canopy with Canopy.command or Canopy.bat to enable local mapping.';
+    if (!localReady) message = 'Start Spectrology with Spectrology.command or Spectrology.bat to enable local mapping.';
     else if (model && !model.additional_predictors?.length && !uploadId) message = 'Choose a georeferenced spectral scene.';
     else if (uploadId && sceneInfo && !sceneInfo.georeferenced) message = sceneInfo.georeferencing_note || 'This subdataset needs a CRS and affine transform.';
     else if (model?.additional_predictors?.length) message = 'This model includes field-level predictors; export a spectral-only calibration for raster mapping.';
@@ -76,7 +76,7 @@
     else if (model && sceneInfo && hasWavelengthMetadata && !wavelengthMatchPossible && partialRangePossible) message = ui.partialRange.checked
       ? `Shared-range mode selected: ${modelBandIndexes.length.toLocaleString()} of ${modelBandCount.toLocaleString()} calibration bands cover ${sceneRangeNm[0].toFixed(1)}–${sceneRangeNm[1].toFixed(1)} nm. Out-of-range bands will be omitted; validate this reduced-support prediction.`
       : `Calibration range ${Math.min(...modelNm).toFixed(1)}–${Math.max(...modelNm).toFixed(1)} nm exceeds sensor coverage (${sceneRangeNm[0].toFixed(1)}–${sceneRangeNm[1].toFixed(1)} nm). Select the shared-range option to continue without extrapolation.`;
-    else if (model && sceneInfo && hasWavelengthMetadata && !wavelengthMatchPossible) message = `Calibration range ${Math.min(...modelNm).toFixed(1)}–${Math.max(...modelNm).toFixed(1)} nm exceeds sensor coverage (${sceneRangeNm[0].toFixed(1)}–${sceneRangeNm[1].toFixed(1)} nm). Re-export a calibration within sensor coverage; Canopy will not extrapolate.`;
+    else if (model && sceneInfo && hasWavelengthMetadata && !wavelengthMatchPossible) message = `Calibration range ${Math.min(...modelNm).toFixed(1)}–${Math.max(...modelNm).toFixed(1)} nm exceeds sensor coverage (${sceneRangeNm[0].toFixed(1)}–${sceneRangeNm[1].toFixed(1)} nm). Re-export a calibration within sensor coverage; Spectrology will not extrapolate.`;
     else if (model && sceneInfo && !wavelengthMatchPossible && !bandOrderMatchPossible) message = `Selected subdataset has ${sceneBandCount.toLocaleString()} band${sceneBandCount === 1 ? '' : 's'}; this model requires ${modelBandCount.toLocaleString()}. Choose the full reflectance cube or a calibration with matching spectral bands.`;
     else if (model && sceneInfo) message = wavelengthMatchPossible ? `${sceneBandCount === modelBandCount ? 'Bands align.' : 'Sensor bands will be interpolated to the calibration wavelength grid within the shared range.'} Confirm signal scaling, then map.` : 'Confirm exact band order to enable mapping.';
     ui.readiness.textContent = message;
@@ -88,26 +88,26 @@
   }
   async function checkService() {
     if (location.protocol === 'file:') {
-      setService('Directly opening the HTML keeps browser PLSR available. Use the Canopy desktop launcher for full-resolution local mapping.', 'warning');
+      setService('Directly opening the HTML keeps browser PLSR available. Use the Spectrology desktop launcher for full-resolution local mapping.', 'warning');
       setReadyMessage(); return;
     }
     try {
       const { value } = await api('/api/health');
-      if (value.service !== 'canopy-local' || !value.rasterio?.available) throw new Error('Rasterio is unavailable in the local Canopy service.');
+      if (value.service !== 'spectrology-local' || !value.rasterio?.available) throw new Error('Rasterio is unavailable in the local Spectrology service.');
       localReady = true;
       ui.model.disabled = false; ui.scene.disabled = false;
       setService(`Local Rasterio engine ready · ${value.rasterio.version} / GDAL ${value.rasterio.gdal}. Full-size source and output stay on this computer.`, 'success');
-    } catch (error) { setService(`${error.message} Launch Canopy.command or Canopy.bat from the project folder.`, 'warning'); }
+    } catch (error) { setService(`${error.message} Launch Spectrology.command or Spectrology.bat from the project folder.`, 'warning'); }
     setReadyMessage();
   }
   function uploadScene(file) {
     return new Promise((resolve, reject) => {
       const request = new XMLHttpRequest(); request.open('POST', '/api/geospatial/uploads');
       request.setRequestHeader('Content-Type', 'application/octet-stream');
-      request.setRequestHeader('X-Canopy-Filename', encodeURIComponent(file.name));
+      request.setRequestHeader('X-Spectrology-Filename', encodeURIComponent(file.name));
       request.upload.onprogress = event => { if (event.lengthComputable) ui.sceneStatus.textContent = `Uploading locally · ${Math.round(event.loaded / event.total * 100)}% · ${(file.size / 1e9).toFixed(2)} GB`; };
       request.onload = () => { let value = {}; try { value = JSON.parse(request.responseText); } catch {} request.status >= 200 && request.status < 300 ? resolve(value) : reject(new Error(value.error || `Upload failed (${request.status}).`)); };
-      request.onerror = () => reject(new Error('Could not reach the local Canopy service.'));
+      request.onerror = () => reject(new Error('Could not reach the local Spectrology service.'));
       request.send(file);
     });
   }
@@ -152,7 +152,7 @@
     if (file.size > 12 * 1024 * 1024) { model = null; ui.modelStatus.textContent = 'Model JSON exceeds the 12 MB safety limit.'; setReadyMessage(); return; }
     try {
       const parsed = JSON.parse(await file.text());
-      if (parsed.format !== 'canopy-spatial-model' || ![1, 2].includes(parsed.version)) throw new Error('Choose a Canopy reusable spatial model JSON.');
+      if (parsed.format !== 'canopy-spatial-model' || ![1, 2].includes(parsed.version)) throw new Error('Choose a Spectrology reusable spatial model JSON.');
       if (!parsed.response_names?.length || !parsed.spectral?.columns?.length || !parsed.coefficients?.length) throw new Error('This model JSON is missing response, spectral band, or coefficient information.');
       model = parsed; modelFileName = file.name; previousPartialRangePossible = false;
       ui.responseOptions.replaceChildren();
@@ -206,7 +206,7 @@
     const request = {
       upload_id: uploadId, subdataset: Number(ui.subdataset.value), model,
       model_name: modelFileName, response_indices: selectedResponseIndices(),
-      output_name: ui.output.value || 'canopy_trait_predictions.tif',
+      output_name: ui.output.value || 'spectrology_trait_predictions.tif',
       confirm_band_order: ui.orderConfirm.checked,
       allow_partial_spectral_range: Boolean(ui.partialRange?.checked),
       value_scale: Number(ui.scale.value), value_offset: Number(ui.offset.value)
@@ -311,8 +311,8 @@
     ui.pixelStatus.textContent = 'Loading the full-scene spectral novelty overview…';
     try {
       const { response } = await api(`${mapInfo.preview_url}?layer=applicability`), bytes = await response.arrayBuffer();
-      const width = Number(response.headers.get('X-Canopy-width')), height = Number(response.headers.get('X-Canopy-height'));
-      const sourceWidth = Number(response.headers.get('X-Canopy-source-width')), sourceHeight = Number(response.headers.get('X-Canopy-source-height'));
+      const width = Number(response.headers.get('X-Spectrology-width')), height = Number(response.headers.get('X-Spectrology-height'));
+      const sourceWidth = Number(response.headers.get('X-Spectrology-source-width')), sourceHeight = Number(response.headers.get('X-Spectrology-source-height'));
       const values = new Float32Array(bytes), valid = [...values].filter(value => Number.isFinite(value) && value !== -9999), high = Math.max(1.15, Math.min(4, valid.sort((a,b)=>a-b)[Math.floor((valid.length - 1) * .98)] || 1.5)), image = new ImageData(width, height);
       for (let index = 0; index < values.length; index++) {
         const value = values[index], offset = index * 4;
@@ -365,8 +365,8 @@
     try {
       const url = `${mapInfo.preview_url}?response_index=${encodeURIComponent(currentMapResponseIndex)}`;
       const { response } = await api(url), bytes = await response.arrayBuffer();
-      const width = Number(response.headers.get('X-Canopy-width')), height = Number(response.headers.get('X-Canopy-height'));
-      const sourceWidth = Number(response.headers.get('X-Canopy-source-width')), sourceHeight = Number(response.headers.get('X-Canopy-source-height'));
+      const width = Number(response.headers.get('X-Spectrology-width')), height = Number(response.headers.get('X-Spectrology-height'));
+      const sourceWidth = Number(response.headers.get('X-Spectrology-source-width')), sourceHeight = Number(response.headers.get('X-Spectrology-source-height'));
       const values = new Float32Array(bytes), sorted = [...values].filter(value => Number.isFinite(value) && value !== -9999).sort((a, b) => a - b);
       if (!sorted.length) throw new Error(`No finite ${trait.response} values could be shown.`);
       const low = sorted[Math.floor((sorted.length - 1) * .02)], high = sorted[Math.floor((sorted.length - 1) * .98)] || low;
@@ -389,9 +389,9 @@
     ui.showScene.disabled = true; ui.pixelStatus.textContent = 'Rendering a downsampled false-color overview from the original scene…';
     try {
       const { response } = await api(mapInfo.scene_preview_url), bytes = await response.arrayBuffer();
-      const width = Number(response.headers.get('X-Canopy-width')), height = Number(response.headers.get('X-Canopy-height'));
-      const sourceWidth = Number(response.headers.get('X-Canopy-source-width')), sourceHeight = Number(response.headers.get('X-Canopy-source-height'));
-      const composition = response.headers.get('X-Canopy-composition') || 'False-color band composite';
+      const width = Number(response.headers.get('X-Spectrology-width')), height = Number(response.headers.get('X-Spectrology-height'));
+      const sourceWidth = Number(response.headers.get('X-Spectrology-source-width')), sourceHeight = Number(response.headers.get('X-Spectrology-source-height'));
+      const composition = response.headers.get('X-Spectrology-composition') || 'False-color band composite';
       const image = new ImageData(new Uint8ClampedArray(bytes), width, height);
       scenePreviewData = { image, width, height, sourceWidth, sourceHeight, composition };
       if (mapDisplayMode !== 'scene') return;
@@ -483,9 +483,9 @@
     const values = currentSpectrum.spectrum || currentSpectrum.mean, sd = currentSpectrum.standard_deviation;
     const rows = [['coordinate', currentSpectrum.wavelength_unit, 'signal', ...(sd ? ['standard_deviation'] : [])], ...values.map((value, index) => [currentSpectrum.wavelengths[index], currentSpectrum.wavelength_unit, value, ...(sd ? [sd[index]] : [])])];
     const csv = rows.map(row => row.map(value => `"${String(value ?? '').replaceAll('"', '""')}"`).join(',')).join('\r\n');
-    const link = document.createElement('a'), url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); link.href = url; link.download = 'canopy_pixel_or_roi_spectrum.csv'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1500);
+    const link = document.createElement('a'), url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); link.href = url; link.download = 'spectrology_pixel_or_roi_spectrum.csv'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1500);
   });
-  ui.downloadMetadata.addEventListener('click', () => { if (!mapInfo) return; const blob = new Blob([JSON.stringify(mapInfo, null, 2)], { type: 'application/json' }), link = document.createElement('a'), url = URL.createObjectURL(blob); link.href = url; link.download = 'canopy_spatial_map_metadata.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1500); });
+  ui.downloadMetadata.addEventListener('click', () => { if (!mapInfo) return; const blob = new Blob([JSON.stringify(mapInfo, null, 2)], { type: 'application/json' }), link = document.createElement('a'), url = URL.createObjectURL(blob); link.href = url; link.download = 'spectrology_spatial_map_metadata.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1500); });
   function handleLocation() { const id = new URLSearchParams(location.search).get('map'); if (id) loadInspector(id); }
   window.addEventListener('resize', () => { if (previewData) drawPreview(); if (currentSpectrum) drawSpectrum(currentSpectrum); });
   new MutationObserver(() => { if (currentSpectrum) drawSpectrum(currentSpectrum); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });

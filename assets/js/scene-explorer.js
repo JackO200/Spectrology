@@ -2,7 +2,7 @@
 (() => {
   const $ = selector => document.querySelector(selector);
   const esc = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-  const { ensureGeoTIFF, inspectGeoTIFF, wavelengthNm } = window.CanopyGeoTIFF;
+  const { ensureGeoTIFF, inspectGeoTIFF, wavelengthNm } = window.SpectrologyGeoTIFF;
 
   // Hyperspectral scene explorer: lazily fetch the open-source Terrio WASM reader only
   // when a mission cube is selected; files, map previews, metadata, and point spectra
@@ -39,7 +39,7 @@
     }
     async function loadScene(file){
       if(!file)return;const extension=file.name.split('.').pop().toLowerCase();if(!['nc','h5','hdf5','tif','tiff'].includes(extension)){setStatus('Unsupported extension. Choose EMIT/PACE .nc, NEON AOP .h5/.hdf5, or a multiband .tif/.tiff GeoTIFF scene.',true);return;}
-      const isTiff=extension==='tif'||extension==='tiff';if(!isTiff&&file.size>450*1024*1024){setStatus('This browser reader is limited to 450 MB for HDF5/NetCDF. Start Canopy with Canopy.command or Canopy.bat, then use In-house processing to prepare large scenes with the local Rasterio service.',true);return;}
+      const isTiff=extension==='tif'||extension==='tiff';if(!isTiff&&file.size>450*1024*1024){setStatus('This browser reader is limited to 450 MB for HDF5/NetCDF. Start Spectrology with Spectrology.command or Spectrology.bat, then use In-house processing to prepare large scenes with the local Rasterio service.',true);return;}
       currentFile=file.name;$('#sceneFileName').textContent=file.name;workspace.hidden=true;cube=null;profiles=[];renderProfiles();setStatus(`Reading ${file.name} · ${(file.size/1024/1024).toFixed(1)} MB. Large cubes may take a while…`);
       try{if(isTiff){
           // GeoTIFF.js reads Blob/File sources by byte range; only the selected preview windows or point pixels are decoded.

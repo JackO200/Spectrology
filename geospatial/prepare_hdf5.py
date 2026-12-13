@@ -1,4 +1,4 @@
-"""Prepare large GDAL-readable HDF5/NetCDF raster subdatasets for Canopy.
+"""Prepare large GDAL-readable HDF5/NetCDF raster subdatasets for Spectrology.
 
 This small command-line utility deliberately streams source data by raster
 windows. It does not load a complete hyperspectral cube into RAM. The output

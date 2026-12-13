@@ -1,31 +1,31 @@
 # Advanced post-PLSR Python pipelines
 
-Canopy Local can hand the completed browser PLSR run to a user-selected Python
+Spectrology Local can hand the completed browser PLSR run to a user-selected Python
 script. This is an advanced extension point for researchers who already have
 code and understand its inputs, assumptions, and dependencies.
 
 ## Run a pipeline
 
-1. Start Canopy with `Canopy.command` (macOS) or `Canopy.bat` (Windows).
+1. Start Spectrology with `Spectrology.command` (macOS) or `Spectrology.bat` (Windows).
 2. Run PLSR on the main Analysis workflow page.
 3. In **Continue with your own Python analysis**, select a `.py` script and
    choose **Run custom analysis**.
 4. Download the output ZIP when the run completes. It includes files created by
    the script and its `custom_run.log` stdout/stderr log.
 
-Canopy invokes the script in Canopy Local's Python environment. The service
+Spectrology invokes the script in Spectrology Local's Python environment. The service
 does not automatically install packages for a script. Install dependencies in
 the local environment before running the pipeline. The included
 [`template.py`](template.py) uses only the Python standard library and
-demonstrates a response-wise summary of Canopy's held-out predictions.
+demonstrates a response-wise summary of Spectrology's held-out predictions.
 
 ## Script interface
 
 Define this function in the selected file:
 
 ```python
-def run_canopy(context):
-    # Read Canopy inputs and write deliverables inside context["output_dir"].
+def run_spectrology(context):
+    # Read Spectrology inputs and write deliverables inside context["output_dir"].
     return {"message": "Analysis complete"}  # optional JSON-serializable summary
 ```
 
@@ -33,7 +33,7 @@ def run_canopy(context):
 
 | Key | Value |
 | --- | --- |
-| `run_id` | Canopy manifest creation timestamp, or `unknown` |
+| `run_id` | Spectrology manifest creation timestamp, or `unknown` |
 | `manifest` | Parsed `run_manifest.json` dictionary with model, validation, input, and axis metadata |
 | `manifest_path` | `pathlib.Path` to `run_manifest.json` |
 | `input_dir` | `pathlib.Path` to the read/write input directory |
@@ -42,7 +42,7 @@ def run_canopy(context):
 
 Inputs currently supplied:
 
-- `run_manifest.json`: complete Canopy run record.
+- `run_manifest.json`: complete Spectrology run record.
 - `matched_raw_spectra.csv`: matched samples × original spectral bands, with
   `sample_id` as the first column.
 - `matched_responses.csv`: matching sample IDs and selected response values.
@@ -58,7 +58,7 @@ Inputs currently supplied:
   `vip_scores.csv` and `band_trait_correlations.csv`.
 
 Use `context["files"]["nested_validation_predictions.csv"]` to open a named
-input and `context["output_dir"] / "my_result.csv"` to write a result. Canopy
+input and `context["output_dir"] / "my_result.csv"` to write a result. Spectrology
 collects regular files created in the output directory, including files in
 subdirectories. Return values must be JSON serializable (or convertible by
 `str`) and should summarize results rather than duplicate large outputs.
@@ -66,16 +66,16 @@ subdirectories. Return values must be JSON serializable (or convertible by
 ## Permissions and limits
 
 The Python file is executed as a local child process under the same operating
-system account as Canopy. **It is not sandboxed.** The script can access the
+system account as Spectrology. **It is not sandboxed.** The script can access the
 filesystem, network, and installed Python packages available to that account.
-Only run code you trust. Canopy's Python process runs the script only after the
+Only run code you trust. Spectrology's Python process runs the script only after the
 user selects it and clicks the run button.
 
 The current implementation limits scripts to 1 MB, the zipped input bundle to
 512 MB, execution to 30 minutes, and collected outputs to 1 GB. The local job
 service serializes custom pipelines with raster jobs. Scripts must write their
-deliverables under the supplied output directory; Canopy packages those files
-and the log into a ZIP. Files remain in Canopy's temporary local work directory
+deliverables under the supplied output directory; Spectrology packages those files
+and the log into a ZIP. Files remain in Spectrology's temporary local work directory
 until the service exits.
 
 ## Reproducibility guidance
@@ -87,5 +87,5 @@ until the service exits.
   validation.
 - Keep transformations, feature selection, and tuning inside training folds
   when estimating predictive performance.
-- Explain how custom outputs relate to Canopy's sample IDs, response units,
+- Explain how custom outputs relate to Spectrology's sample IDs, response units,
   band axis, missing-data handling, and grouping strategy.

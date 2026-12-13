@@ -1,38 +1,38 @@
-# Canopy
+# Spectrology
 
-Canopy is an open spectral ecology workbench for researchers who connect field or laboratory measurements with imaging spectroscopy. It supports trait calibration with partial least squares regression (PLSR), comparison against labeled reference spectra, and full-resolution trait mapping in the optional local workflow.
+Spectrology is an open spectral ecology workbench for researchers who connect field or laboratory measurements with imaging spectroscopy. It supports trait calibration with partial least squares regression (PLSR), comparison against labeled reference spectra, and full-resolution trait mapping in the optional local workflow.
 
-The project is designed to make analysis choices visible and repeatable: input matching, preprocessing, response selection, validation groups, component selection, and outputs are recorded for each run. Canopy is a research tool, not a universal calibration or sensor-correction product. Predictions depend on representative paired data and study-appropriate validation.
+The project is designed to make analysis choices visible and repeatable: input matching, preprocessing, response selection, validation groups, component selection, and outputs are recorded for each run. Spectrology is a research tool, not a universal calibration or sensor-correction product. Predictions depend on representative paired data and study-appropriate validation.
 
-## Start Canopy
+## Start Spectrology
 
 | Workflow | Start | Capabilities |
 | --- | --- | --- |
 | Browser | Open `index.html` directly or use the GitHub Pages site. | CSV model fitting, supported scene previews, point spectra, reference comparison, TRY extracts, guided examples, and exports. Internet access is needed to load Pyodide/NumPy and optional browser readers. |
-| Local | Double-click `Canopy.command` on macOS or `Canopy.bat` on Windows. | Browser workflow plus local trait modeling, HDF5/NetCDF preparation, full-resolution raster prediction, ACE scene classification, and custom Python pipelines. Python 3.10+ is required. |
+| Local | Double-click `Spectrology.command` on macOS or `Spectrology.bat` on Windows. | Browser workflow plus local trait modeling, HDF5/NetCDF preparation, full-resolution raster prediction, ACE scene classification, and custom Python pipelines. Python 3.10+ is required. |
 
-The local launcher creates a `.venv`, installs the dependencies in `geospatial/requirements.txt` if needed, starts a loopback-only service, and opens Canopy. Files used by the local workflows stay on the computer; temporary job files are removed when the service exits, so download results before closing it. The browser loads its Python runtime from a CDN but does not upload the analysis tables to Canopy servers.
+The local launcher creates a `.venv`, installs the dependencies in `geospatial/requirements.txt` if needed, starts a loopback-only service, and opens Spectrology. Files used by the local workflows stay on the computer; temporary job files are removed when the service exits, so download results before closing it. The browser loads its Python runtime from a CDN but does not upload the analysis tables to Spectrology servers.
 
 ## Main analysis: spectral data to traits
 
 1. Load an X table with one row per sample, a shared sample ID, and numeric spectral bands. Load a Y table with the same IDs and one or more numeric traits or reference-spectrum columns.
 2. Select response variables, signal and axis units, preprocessing, validation strategy, grouping, and any additional sample-level predictors from X.
-3. Run PLSR. Canopy matches rows by ID, excludes rows missing fields required by the selected workflow, selects the component count within training folds, and scores predictions on held-out outer folds.
+3. Run PLSR. Spectrology matches rows by ID, excludes rows missing fields required by the selected workflow, selects the component count within training folds, and scores predictions on held-out outer folds.
 4. Review model metrics and plots, then export the run record, predictions, tables, and figures.
 
-Canopy accepts CSV, TSV, and delimited TXT tables. Spectral axes can use wavelength (nm or µm), wavenumber (cm⁻¹), or named band order. Set the axis unit explicitly when it cannot be inferred from column names. X and Y must describe the same samples; reference spectra used as Y must be aligned by sample ID.
+Spectrology accepts CSV, TSV, and delimited TXT tables. Spectral axes can use wavelength (nm or µm), wavenumber (cm⁻¹), or named band order. Set the axis unit explicitly when it cannot be inferred from column names. X and Y must describe the same samples; reference spectra used as Y must be aligned by sample ID.
 
 ### Why PLSR
 
-Spectra commonly have many more bands than samples, with neighboring bands carrying overlapping information. PLSR reduces the predictor matrix to a small number of response-informed latent components. This helps fit a calibration when bands are strongly collinear and retains patterns that relate to the selected trait. Canopy uses a NIPALS PLSR implementation, supports multiple responses, and standardizes responses by default for shared multi-trait fits; predictions and errors are returned in original response units.
+Spectra commonly have many more bands than samples, with neighboring bands carrying overlapping information. PLSR reduces the predictor matrix to a small number of response-informed latent components. This helps fit a calibration when bands are strongly collinear and retains patterns that relate to the selected trait. Spectrology uses a NIPALS PLSR implementation, supports multiple responses, and standardizes responses by default for shared multi-trait fits; predictions and errors are returned in original response units.
 
-PLSR is an empirical, approximately linear calibration. It does not establish a biochemical mechanism or replace radiative-transfer modeling. More components can fit noise, so Canopy selects components in inner folds and reports nested held-out performance. Cross-validation estimates performance for the chosen samples and split design; it does not guarantee transfer to new sites, species, seasons, instruments, or spectral ranges.
+PLSR is an empirical, approximately linear calibration. It does not establish a biochemical mechanism or replace radiative-transfer modeling. More components can fit noise, so Spectrology selects components in inner folds and reports nested held-out performance. Cross-validation estimates performance for the chosen samples and split design; it does not guarantee transfer to new sites, species, seasons, instruments, or spectral ranges.
 
 ### Validation and transfer experiments
 
 - **Repeated k-fold or leave-one-out:** inner folds select component count; outer held-out folds estimate predictive performance. The run record stores the seed, folds, repeats, selected components, and outer-fold selections.
 - **Grouped validation:** keep samples from a site, plot, campaign, species, or other group together when that better reflects the intended prediction. Group fields can come from the spectral or response table.
-- **Pairwise group transfer:** optionally fit within each source group and evaluate each other target group in both directions (A→B and B→A). Results can be broken down by a second field, such as species, and source tuning can keep replicates together. The output includes predictive metrics, standardized spectral and trait-distribution shift summaries, and a source-CV-to-target error difference. These are descriptive diagnostics; Canopy does not implement transfer-learning corrections or claim a causal estimate of concept shift. The final production model is still fitted on all complete matched samples.
+- **Pairwise group transfer:** optionally fit within each source group and evaluate each other target group in both directions (A→B and B→A). Results can be broken down by a second field, such as species, and source tuning can keep replicates together. The output includes predictive metrics, standardized spectral and trait-distribution shift summaries, and a source-CV-to-target error difference. These are descriptive diagnostics; Spectrology does not implement transfer-learning corrections or claim a causal estimate of concept shift. The final production model is still fitted on all complete matched samples.
 
 Rows with missing values in unused columns remain eligible. Missing IDs, selected responses, selected predictors, or selected grouping fields exclude the affected sample. The run record reports the exclusions. Additional predictors from X can be numeric or one-hot encoded categorical variables; they are sample-level covariates and cannot be used by the spectral-only raster mapper. Only select a predictor that will also be available for future prediction.
 
@@ -42,7 +42,7 @@ The results view includes the mean spectrum, response-specific metrics, observed
 
 **Download all outputs** creates a ZIP with the JSON reproducibility record, matched inputs, validation predictions, metrics, model diagnostics, tables, figures, and an HTML report. A spectral-only fit can also export a reusable mapping model and a local-mapping input package. Sequential batch runs process queued X/Y pairs one at a time and organize completed outputs by pair.
 
-## Other Canopy pages
+## Other Spectrology pages
 
 | Page | What it does | Availability |
 | --- | --- | --- |
@@ -56,17 +56,17 @@ The results view includes the mean spectrum, response-specific metrics, observed
 | [In-house processing](processing.html) | Inspect and prepare GDAL-readable HDF5/NetCDF data using Rasterio. The page also documents HyTools as a separate option for sensor-aware correction and harmonization. | Local preparation; HyTools is a separate package |
 | [Custom analysis](custom-analysis/README.md) | Run a user-selected Python script after PLSR, with named access to matched data, predictions, metrics, and the run manifest. | Local only; advanced feature |
 
-Custom scripts run as normal Python processes under the user’s account; they are **not sandboxed**. Run only code you trust and install any required packages in Canopy’s local Python environment. See the custom-analysis guide for the interface and supplied files.
+Custom scripts run as normal Python processes under the user’s account; they are **not sandboxed**. Run only code you trust and install any required packages in Spectrology’s local Python environment. See the custom-analysis guide for the interface and supplied files.
 
 ## Geospatial data: formats and limits
 
-The browser Scene Explorer supports documented layouts and previews, including selected EMIT/NEON HDF5 or NetCDF structures and multiband GeoTIFF. It is not a general reader for arbitrary HDF5, ENVI headers, every vendor format, or very large cubes. Browser HDF5/NetCDF reading is limited by browser memory and the reader’s documented size limits; use Canopy Local for full scenes.
+The browser Scene Explorer supports documented layouts and previews, including selected EMIT/NEON HDF5 or NetCDF structures and multiband GeoTIFF. It is not a general reader for arbitrary HDF5, ENVI headers, every vendor format, or very large cubes. Browser HDF5/NetCDF reading is limited by browser memory and the reader’s documented size limits; use Spectrology Local for full scenes.
 
 The local Rasterio workflow reads supported GDAL subdatasets in spatial windows and can map a full-size source without first shrinking it. It supports compatible georeferenced HDF5/NetCDF image datasets and multiband GeoTIFF, including a metadata fallback for Tanager orthorectified HDF-EOS5 products. A usable CRS and affine transform are generally required. Raw swaths with only GCP/RPC/geolocation arrays, unsupported sensor layouts, or multi-file ENVI scenes may need sensor-specific orthorectification or conversion first.
 
 Before mapping, confirm band order or wavelength alignment, signal units and scale/offset, masks, nodata, CRS, calibration range, and preprocessing. Shared-range matching can interpolate within overlapping wavelength support for compatible raw or mean-centered models; it does not extrapolate or account for full sensor spectral-response functions. SNV/vector models require full calibration-range support. New mapping models can export an additional spectral-applicability layer: a normalized combination of PLS-score distance and orthogonal spectral residual, referenced to the empirical 95th percentile of the calibration spectra. Values above 1 flag spectra outside that fitted reference envelope. This is a novelty diagnostic, not a probability, confidence score, prediction interval, or accuracy guarantee; it flags the most unusual in-fit calibration spectra and mapped pixels, does not detect changes in the trait–spectrum relationship, and is unavailable for legacy models and reduced wavelength support. Mapping still does not calculate per-pixel predictive uncertainty, atmospheric correction, or sensor-transfer accuracy.
 
-The in-house `prepare_hdf5.py` helper can inspect, crop, or optionally resample GDAL-readable subdatasets to tiled GeoTIFF. It is file preparation, not radiometric/atmospheric correction. HyTools is not bundled or run by Canopy; install and use it separately according to its sensor-specific documentation.
+The in-house `prepare_hdf5.py` helper can inspect, crop, or optionally resample GDAL-readable subdatasets to tiled GeoTIFF. It is file preparation, not radiometric/atmospheric correction. HyTools is not bundled or run by Spectrology; install and use it separately according to its sensor-specific documentation.
 
 ## Data and reproducibility
 
@@ -85,28 +85,28 @@ compare.html, try.html                            Reference comparison and TRY e
 assets/css/styles.css                             Shared layout, visualization, and dark theme
 assets/js/app.js                                  Main UI plus annotated embedded Python PLSR engine
 assets/js/*                                       Scene, mapping, TRY, ACE, local-service interfaces
-local/canopy_local.py                             Loopback service, uploads, and local job management
+local/spectrology_local.py                             Loopback service, uploads, and local job management
 local/trait_prediction.py                         Local grouped trait-reference modeling
 geospatial/                                       Rasterio preparation and windowed raster prediction
 custom-analysis/                                  Post-PLSR custom Python interface and template
 examples/, tools/                                 Small practice data, provenance, and preparation scripts
-Canopy.command, Canopy.bat                        macOS and Windows local launchers
+Spectrology.command, Spectrology.bat                        macOS and Windows local launchers
 ```
 
-The primary PLSR calculations are in the clearly marked `CANOPY_PYTHON_ANALYSIS` block near the top of `assets/js/app.js`. The JavaScript handles upload, settings, visualization, and exports; the embedded Python source is passed to Pyodide in a worker. The optional local raster and custom-code engines remain separate Python modules so their geospatial and user-script workflows can be inspected independently.
+The primary PLSR calculations are in the clearly marked `SPECTROLOGY_PYTHON_ANALYSIS` block near the top of `assets/js/app.js`. The JavaScript handles upload, settings, visualization, and exports; the embedded Python source is passed to Pyodide in a worker. The optional local raster and custom-code engines remain separate Python modules so their geospatial and user-script workflows can be inspected independently.
 
 ## Method, application, and dataset references
 
 These references informed the model explanation, spectral ecology context, validation guidance, visualizations, or practice workflows. They do not prescribe a universally correct study design.
 
-- Asner, G. P., et al. (2011). [Spectroscopy of canopy chemicals in humid tropical forests](https://doi.org/10.1016/j.rse.2011.08.020). *Remote Sensing of Environment*, 115(12), 3587–3598.
+- Asner, G. P., et al. (2011). [Spectroscopy of spectrology chemicals in humid tropical forests](https://doi.org/10.1016/j.rse.2011.08.020). *Remote Sensing of Environment*, 115(12), 3587–3598.
 - Burnett, A. C., et al. (2021). [A best-practice guide to predicting plant traits from leaf-level hyperspectral data using partial least squares regression](https://doi.org/10.1093/jxb/erab295). *Journal of Experimental Botany*, 72(18), 6175–6189.
 - Couture, J. J., et al. (2016). [Spectroscopic determination of ecologically relevant plant secondary metabolites](https://doi.org/10.1111/2041-210X.12596). *Methods in Ecology and Evolution*, 7, 1402–1412.
 - Geladi, P., & Kowalski, B. R. (1986). [Partial least-squares regression: A tutorial](https://doi.org/10.1016/0003-2670(86)80028-9). *Analytica Chimica Acta*, 185, 1–17.
 - Roberts, D. R., et al. (2017). [Cross-validation strategies for data with temporal, spatial, hierarchical, or phylogenetic structure](https://doi.org/10.1111/ecog.02881). *Ecography*, 40(8), 913–929.
-- Zou, S., Gader, P., & Zare, A. (2019). [Hyperspectral tree crown classification using the multiple instance adaptive cosine estimator](https://doi.org/10.7717/peerj.6405). *PeerJ*, 7, e6405. Canopy’s ACE pages describe their simplified reference-classification scope separately from this multiple-instance method.
+- Zou, S., Gader, P., & Zare, A. (2019). [Hyperspectral tree crown classification using the multiple instance adaptive cosine estimator](https://doi.org/10.7717/peerj.6405). *PeerJ*, 7, e6405. Spectrology’s ACE pages describe their simplified reference-classification scope separately from this multiple-instance method.
 - Wang, Z., et al. (2020). [Foliar functional traits from imaging spectroscopy across biomes in eastern North America](https://doi.org/10.1111/nph.16711). *New Phytologist*, 228(2), 494–511.
-- Cavender-Bares, J., et al. (2022). [Remotely detected aboveground plant function predicts belowground processes in two prairie diversity experiments](https://doi.org/10.1002/ecm.1488). *Ecological Monographs*, 92(1), e01488. Figure 5 informed the correlation-matrix layout; Canopy calculates values from each run’s data.
+- Cavender-Bares, J., et al. (2022). [Remotely detected aboveground plant function predicts belowground processes in two prairie diversity experiments](https://doi.org/10.1002/ecm.1488). *Ecological Monographs*, 92(1), e01488. Figure 5 informed the correlation-matrix layout; Spectrology calculates values from each run’s data.
 - Przybylska, M. S., et al. (2023). [AraDiv: a dataset of functional traits and leaf hyperspectral reflectance of Arabidopsis thaliana](https://doi.org/10.1038/s41597-023-02189-w). *Scientific Data*, 10, 314. Practice data: [INDOReS record](https://data.indores.fr/dataset.xhtml?persistentId=doi:10.48579/PRO/SW1OQD).
 - Williams, L. J., et al. (2025). [Tree diversity shapes the spectral signature of light transmittance in developing forests](https://doi.org/10.1002/ecy.70032). *Ecology*, 106(3), e70032.
 - Vandvik, V., et al. (2025). [Plant traits and associated ecological data from global change experiments and climate gradients in Norway](https://doi.org/10.1038/s41597-025-05509-4). *Scientific Data*, 12, 1477.
@@ -115,4 +115,4 @@ These references informed the model explanation, spectral ecology context, valid
 - Cavender-Bares, J., et al. (2025). [Spectral biology across scales in changing environments](https://doi.org/10.1002/ecy.70078). *Ecology*, 106(7), e70078.
 - Moreno-Martínez, A., et al. (2026). [Leveraging remote sensing and crowd-sourced biodiversity data for enhanced plant functional trait mapping](https://doi.org/10.1038/s41467-026-72111-6). *Nature Communications*, 17, 5488.
 - Rogers, A., et al. (2026). [Linking spectra to plant traits: a Virtual Issue](https://doi.org/10.1093/jxb/erag554). *Journal of Experimental Botany*, 77(22), 7545–7551.
-- Huang, Y., et al. (2026). [Enhancing transferability of foliar trait retrieval models: A comparative analysis of transfer learning strategies and domain shift characterization](https://doi.org/10.1016/j.rse.2026.115336). *Remote Sensing of Environment*, 337, article 115336. Canopy uses its domain-shift framing for descriptive group-transfer diagnostics; it does not implement the paper’s transfer-learning corrections.
+- Huang, Y., et al. (2026). [Enhancing transferability of foliar trait retrieval models: A comparative analysis of transfer learning strategies and domain shift characterization](https://doi.org/10.1016/j.rse.2026.115336). *Remote Sensing of Environment*, 337, article 115336. Spectrology uses its domain-shift framing for descriptive group-transfer diagnostics; it does not implement the paper’s transfer-learning corrections.

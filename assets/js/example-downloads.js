@@ -1,7 +1,7 @@
 /*
  * Guided-example data downloader.
  *
- * Starts downloads for Canopy's bundled compact samples and the public files
+ * Starts downloads for Spectrology's bundled compact samples and the public files
  * used by supported full-data workflows. Files come directly from their
  * source repositories; the Dryad archive and user-provided scene/trait files
  * are intentionally omitted. This page is shared by browser and Local users.
@@ -13,8 +13,8 @@
 
   const downloads = [
     {
-      label: 'Compact Canopy examples',
-      url: 'examples/downloads/canopy-example-data.zip'
+      label: 'Compact Spectrology examples',
+      url: 'examples/downloads/spectrology-example-data.zip'
     },
     {
       label: 'GreenHyperSpectra labeled reference (183 MB)',

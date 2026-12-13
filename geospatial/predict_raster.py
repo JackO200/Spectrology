@@ -1,4 +1,4 @@
-"""Apply a saved Canopy PLSR calibration to a full-resolution raster by windows.
+"""Apply a saved Spectrology PLSR calibration to a full-resolution raster by windows.
 
 The output GeoTIFF retains the source raster's affine grid and CRS and contains
 one Float32 predicted-trait band. Tanager orthorectified HDF-EOS5 products can
@@ -35,7 +35,7 @@ class TanagerOrthoCube:
 
     GDAL can expose individual HDF-EOS layers as misleading one-band datasets.
     This adapter targets the documented 3D surface_reflectance array directly
-    and presents the small Rasterio interface used by Canopy's windowed mapper.
+    and presents the small Rasterio interface used by Spectrology's windowed mapper.
     """
     def __init__(self, path: Path | str):
         import h5py
@@ -228,7 +228,7 @@ def align_bands(source, model: dict, confirm_order: bool,
             raise ValueError(
                 f"Calibration wavelengths span {min(model_nm):.1f}–{max(model_nm):.1f} nm, "
                 f"but this scene spans {ordered[0]:.1f}–{ordered[-1]:.1f} nm. "
-                "Canopy will not extrapolate; train/export the calibration using wavelengths covered by this sensor."
+                "Spectrology will not extrapolate; train/export the calibration using wavelengths covered by this sensor."
             )
         if partial:
             if model.get("preprocessing") not in {"none", "center"}:
@@ -279,7 +279,7 @@ def _apply_band_plan(matrix: np.ndarray, plan: dict) -> np.ndarray:
 def validate_model(model: dict) -> None:
     """Check model file structure and finite matrix dimensions before mapping."""
     if model.get("format") != MODEL_FORMAT or model.get("version") not in {1, MODEL_VERSION}:
-        raise ValueError("This is not a supported Canopy spatial model JSON file.")
+        raise ValueError("This is not a supported Spectrology spatial model JSON file.")
     spectral = model.get("spectral") or {}
     columns = spectral.get("columns") or []
     if not columns or len(columns) != len(spectral.get("axis_values") or []):
@@ -518,7 +518,7 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
                                          CANOPY_RESPONSE_UNIT=str(response_unit or "unit not specified"))
             destination.update_tags(**{
                 "CANOPY_PRODUCT": "PLSR trait predictions",
-                "CANOPY_MODEL_FILE": str(model.get("model_name", "Canopy spatial model")),
+                "CANOPY_MODEL_FILE": str(model.get("model_name", "Spectrology spatial model")),
                 "CANOPY_RESPONSE": response_names[0],
                 "CANOPY_RESPONSES": " | ".join(response_names),
                 "CANOPY_RESPONSE_COUNT": str(len(response_indices)),
@@ -611,7 +611,7 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
                                   "method": model["applicability"].get("method"),
                                   "note": "Empirical spectral novelty diagnostic; not a probability, confidence score, prediction interval, or guarantee of transferability."}
                                  if has_applicability else {"available": False,
-                                  "note": "Applicability layer requires a Canopy model with a full spectral range. It is unavailable for older model files or shared-range mapping that omits calibration wavelengths."})
+                                  "note": "Applicability layer requires a Spectrology model with a full spectral range. It is unavailable for older model files or shared-range mapping that omits calibration wavelengths."})
         model_axis = model["spectral"]["axis_values"]
         used_model_indexes = band_plan.get("model_indexes", range(len(model_axis)))
         return {

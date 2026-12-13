@@ -86,5 +86,5 @@
     return null;
   }
 
-  window.CanopyGeoTIFF = { ensureGeoTIFF, inspectGeoTIFF, wavelengthNm };
+  window.SpectrologyGeoTIFF = { ensureGeoTIFF, inspectGeoTIFF, wavelengthNm };
 })();

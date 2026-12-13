@@ -32,7 +32,7 @@ def make_norway_demo(source: Path) -> None:
     dest = ROOT / "examples" / "pftc6-norway" / "norway-demo-data.js"
     dest.parent.mkdir(parents=True, exist_ok=True)
     payload = {"headers": list(output[0]), "rows": output}
-    dest.write_text("window.CANOPY_NORWAY_DEMO=" + json.dumps(payload, separators=(",", ":")) + ";\n", encoding="utf-8")
+    dest.write_text("window.SPECTROLOGY_NORWAY_DEMO=" + json.dumps(payload, separators=(",", ":")) + ";\n", encoding="utf-8")
 
 
 def make_neon_demo(source: Path) -> None:
