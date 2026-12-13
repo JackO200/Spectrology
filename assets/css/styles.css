@@ -925,6 +925,9 @@ html[data-theme="dark"] .scene-limit-note{background:#352d22;border-color:#c7946
 .transfer-matrix-table .transfer-missing{color:#889287}
 .transfer-legend{display:flex;justify-content:space-between;gap:12px;margin:9px 0;color:#788578;font-size:11px;flex-wrap:wrap}
 .transfer-shift-note{margin:0}
+.applicability-explainer{margin:12px 0 0;padding-top:11px;border-top:1px solid var(--line);line-height:1.6}
+.applicability-samples{max-width:100%;overflow:hidden}.applicability-table-scroll{max-height:340px;max-width:100%;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}.applicability-table{min-width:720px}.applicability-table th,.applicability-table td{min-width:145px}
+.map-preview-legend>i.applicability-scale{background:linear-gradient(90deg,#426f54 0%,#9fb177 38%,#e0c778 55%,#cb8051 73%,#a94f42 100%)}
 html[data-theme="dark"] .experimental-setup{background:#202c24;border-color:#536557;color:#e0e9e1}
 html[data-theme="dark"] .experimental-setup>summary{color:#b8d7bb}
 html[data-theme="dark"] .experimental-setup-body>p,html[data-theme="dark"] .transfer-summary{color:#d0ddd1}

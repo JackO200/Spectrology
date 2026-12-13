@@ -24,7 +24,7 @@ from rasterio.windows import Window
 
 
 MODEL_FORMAT = "canopy-spatial-model"
-MODEL_VERSION = 1
+MODEL_VERSION = 2
 PIXELS_PER_CHUNK = 16_384
 MAX_ROI_SAMPLES = 100_000
 TANAGER_SR_SUBDATASET = "CANOPY_TANAGER_ORTHO_SR::HDFEOS/GRIDS/HYP/Data Fields/surface_reflectance"
@@ -278,7 +278,7 @@ def _apply_band_plan(matrix: np.ndarray, plan: dict) -> np.ndarray:
 
 def validate_model(model: dict) -> None:
     """Check model file structure and finite matrix dimensions before mapping."""
-    if model.get("format") != MODEL_FORMAT or model.get("version") != MODEL_VERSION:
+    if model.get("format") != MODEL_FORMAT or model.get("version") not in {1, MODEL_VERSION}:
         raise ValueError("This is not a supported Canopy spatial model JSON file.")
     spectral = model.get("spectral") or {}
     columns = spectral.get("columns") or []
@@ -298,6 +298,21 @@ def validate_model(model: dict) -> None:
         raise ValueError("Saved model coefficients contain non-finite values.")
     if model.get("preprocessing") not in {"none", "center", "snv", "vector"}:
         raise ValueError("The saved model uses an unsupported spectral preprocessing method.")
+    applicability = model.get("applicability")
+    if applicability is not None:
+        projection = np.asarray(applicability.get("score_projection"), dtype=np.float64)
+        loadings = np.asarray(applicability.get("x_loadings"), dtype=np.float64)
+        score_mean = np.asarray(applicability.get("score_mean"), dtype=np.float64)
+        score_scale = np.asarray(applicability.get("score_scale"), dtype=np.float64)
+        if (projection.ndim != 2 or projection.shape[0] != bands or loadings.shape != projection.shape
+                or score_mean.shape != (projection.shape[1],) or score_scale.shape != score_mean.shape
+                or not np.isfinite(projection).all() or not np.isfinite(loadings).all()
+                or not np.isfinite(score_mean).all() or not np.isfinite(score_scale).all()
+                or not math.isfinite(float(applicability.get("t2_limit", 0)))
+                or not math.isfinite(float(applicability.get("q_residual_limit", 0)))
+                or float(applicability.get("t2_limit", 0)) <= 0
+                or float(applicability.get("q_residual_limit", 0)) <= 0):
+            raise ValueError("The saved model has invalid applicability-domain reference values.")
 
 
 def _tanager_ortho_georeferencing(source, source_path: Path | str | None) -> dict | None:
@@ -421,6 +436,33 @@ def _predict(matrix: np.ndarray, model: dict, response_indices: list[int],
     return (x - x_mean[indexes]) @ selected_coefficients + y_mean[response_indices]
 
 
+def _applicability_score(matrix: np.ndarray, model: dict, value_scale: float,
+                         value_offset: float) -> np.ndarray:
+    """Return max(T2/reference, Q/reference); values above 1 flag novelty."""
+    reference = model["applicability"]
+    x = matrix.astype(np.float64, copy=False) * value_scale + value_offset
+    mode = model["preprocessing"]
+    if mode == "center":
+        x = x - np.asarray(model["spectral_center"], dtype=np.float64)
+    elif mode == "snv":
+        means = x.mean(axis=1, keepdims=True)
+        deviations = x.std(axis=1, ddof=1, keepdims=True)
+        deviations[deviations < 1e-12] = 1.0
+        x = (x - means) / deviations
+    elif mode == "vector":
+        norms = np.linalg.norm(x, axis=1, keepdims=True)
+        norms[norms < 1e-12] = 1.0
+        x = x / norms
+    centered = x - np.asarray(model["x_mean"], dtype=np.float64)
+    projection = np.asarray(reference["score_projection"], dtype=np.float64)
+    loadings = np.asarray(reference["x_loadings"], dtype=np.float64)
+    scores = centered @ projection
+    score_z = (scores - np.asarray(reference["score_mean"], dtype=np.float64)) / np.asarray(reference["score_scale"], dtype=np.float64)
+    t2_ratio = np.sum(score_z * score_z, axis=1) / float(reference["t2_limit"])
+    q_ratio = np.linalg.norm(centered - scores @ loadings.T, axis=1) / float(reference["q_residual_limit"])
+    return np.maximum(t2_ratio, q_ratio)
+
+
 def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path: Path,
                        model: dict, response_indices: list[int], confirm_order: bool,
                        value_scale: float = 1.0, value_offset: float = 0.0,
@@ -441,9 +483,12 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
         estimated = source.width * source.height * 4 * len(response_indices)
         if estimated > max(0, free_bytes - min(512 * 1024 * 1024, free_bytes // 10)):
             raise ValueError(f"The selected trait layers may need about {estimated / 1e9:.2f} GB of uncompressed space; free disk space is insufficient.")
+        full_spectral_support = len(band_plan.get("model_indexes", range(len(model["spectral"]["columns"])))) == len(model["spectral"]["columns"])
+        has_applicability = bool(model.get("applicability")) and full_spectral_support
+        output_band_count = len(response_indices) + int(has_applicability)
         profile = {
             "driver": "GTiff", "width": source.width, "height": source.height,
-            "count": len(response_indices), "dtype": "float32", "crs": metadata["crs"],
+            "count": output_band_count, "dtype": "float32", "crs": metadata["crs"],
             "transform": Affine(*metadata["transform"]), "nodata": -9999.0,
             "tiled": True, "blockxsize": 256, "blockysize": 256,
             "compress": "deflate", "predictor": 3, "BIGTIFF": "IF_SAFER",
@@ -453,6 +498,7 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
         response_max = np.full(len(response_indices), -math.inf, dtype=np.float64)
         response_sum = np.zeros(len(response_indices), dtype=np.float64)
         response_counts = np.zeros(len(response_indices), dtype=np.int64)
+        novelty_min, novelty_max, novelty_sum, novelty_count, novelty_flagged = math.inf, -math.inf, 0.0, 0, 0
         response_units = model.get("response_units", {})
         tile_width = min(256, source.width)
         # Bound decoded/interpolated spectral values as well as the output
@@ -484,7 +530,13 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
                 "CANOPY_VALUE_OFFSET": str(value_offset),
                 "CANOPY_CREATED_UTC": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                 "CANOPY_NATIVE_RESOLUTION": "true",
+                "CANOPY_APPLICABILITY_LAYER": "included" if has_applicability else "unavailable",
+                "CANOPY_APPLICABILITY_NOTE": "Empirical spectral novelty diagnostic; values > 1 exceed the fitted calibration reference envelope. Not a probability or prediction interval." if has_applicability else "Unavailable for legacy models or reduced wavelength support.",
             })
+            if has_applicability:
+                diagnostic_band = len(response_indices) + 1
+                destination.set_band_description(diagnostic_band, "Spectral novelty ratio (values > 1 exceed calibration reference)")
+                destination.update_tags(diagnostic_band, CANOPY_PRODUCT="spectral applicability diagnostic", CANOPY_THRESHOLD="1.0", CANOPY_REFERENCE_PERCENTILE=str(model["applicability"].get("reference_percentile", 95)))
             for top in range(0, source.height, tile_height):
                 rows = min(tile_height, source.height - top)
                 for left in range(0, source.width, tile_width):
@@ -496,11 +548,24 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
                     if source.nodata is not None:
                         invalid |= (matrix == source.nodata).any(axis=1)
                     predictions = np.full((matrix.shape[0], len(response_indices)), -9999.0, dtype=np.float32)
+                    novelty = np.full(matrix.shape[0], -9999.0, dtype=np.float32) if has_applicability else None
                     valid = ~invalid
                     if valid.any():
                         aligned = _apply_band_plan(matrix[valid], band_plan)
                         values = _predict(aligned, model, response_indices, value_scale, value_offset,
                                           band_plan.get("model_indexes"))
+                        if has_applicability:
+                            novelty_values = _applicability_score(aligned, model, value_scale, value_offset)
+                            finite_novelty = np.isfinite(novelty_values)
+                            novelty_positions = np.flatnonzero(valid)[finite_novelty]
+                            novelty[novelty_positions] = novelty_values[finite_novelty].astype(np.float32)
+                            if finite_novelty.any():
+                                finite_diagnostic = novelty_values[finite_novelty]
+                                novelty_min = min(novelty_min, float(finite_diagnostic.min()))
+                                novelty_max = max(novelty_max, float(finite_diagnostic.max()))
+                                novelty_sum += float(finite_diagnostic.sum(dtype=np.float64))
+                                novelty_count += int(finite_diagnostic.size)
+                                novelty_flagged += int(np.count_nonzero(finite_diagnostic > 1.0))
                         valid_positions = np.flatnonzero(valid)
                         for response_offset in range(len(response_indices)):
                             finite = np.isfinite(values[:, response_offset])
@@ -514,6 +579,8 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
                             response_counts[response_offset] += int(finite_values.size)
                     for response_offset in range(len(response_indices)):
                         destination.write(predictions[:, response_offset].reshape(rows, cols), response_offset + 1, window=window)
+                    if has_applicability:
+                        destination.write(novelty.reshape(rows, cols), len(response_indices) + 1, window=window)
                     completed += 1
                     if progress_callback:
                         progress_callback(completed, total)
@@ -534,10 +601,21 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
                                "prediction_mean": float(response_sum[offset] / response_counts[offset])}
                               for offset, (name, model_index) in enumerate(zip(response_names, response_indices))]
         primary = response_summaries[0]
+        applicability_summary = ({"available": True, "band": len(response_indices) + 1,
+                                  "valid_pixels": novelty_count, "flagged_pixels": novelty_flagged,
+                                  "flagged_percent": 100.0 * novelty_flagged / novelty_count if novelty_count else None,
+                                  "novelty_min": novelty_min, "novelty_max": novelty_max,
+                                  "novelty_mean": novelty_sum / novelty_count if novelty_count else None,
+                                  "threshold": 1.0, "reference_percentile": model["applicability"].get("reference_percentile", 95),
+                                  "reference_samples": model["applicability"].get("reference_samples"),
+                                  "method": model["applicability"].get("method"),
+                                  "note": "Empirical spectral novelty diagnostic; not a probability, confidence score, prediction interval, or guarantee of transferability."}
+                                 if has_applicability else {"available": False,
+                                  "note": "Applicability layer requires a Canopy model with a full spectral range. It is unavailable for older model files or shared-range mapping that omits calibration wavelengths."})
         model_axis = model["spectral"]["axis_values"]
         used_model_indexes = band_plan.get("model_indexes", range(len(model_axis)))
         return {
-            "width": source.width, "height": source.height, "bands": len(response_indices),
+            "width": source.width, "height": source.height, "bands": output_band_count,
             "source_bands": source.count, "selected_bands_1_based": band_plan["read_indexes"],
             "responses": response_summaries,
             "target_bands": len(used_model_indexes),
@@ -555,6 +633,7 @@ def predict_to_geotiff(source_path: Path, dataset_name: str | None, output_path:
             "prediction_min": primary["prediction_min"], "prediction_max": primary["prediction_max"],
             "prediction_mean": primary["prediction_mean"],
             "source_metadata": metadata,
+            "applicability": applicability_summary,
         }
 
 
@@ -659,6 +738,11 @@ def pixel_info(map_path: Path, source_path: Path, source_name: str | None,
         if not 1 <= output_band <= output.count:
             raise ValueError("The requested prediction trait band is not present in this GeoTIFF.")
         prediction = float(output.read(output_band, window=Window(col, row, 1, 1))[0, 0])
+        applicability_score = None
+        applicability = model.get("applicability")
+        if applicability and output.count > 1 and "novelty ratio" in str(output.descriptions[-1] or "").lower():
+            score = float(output.read(output.count, window=Window(col, row, 1, 1))[0, 0])
+            applicability_score = score if math.isfinite(score) and score != output.nodata else None
         x, y = rasterio.transform.xy(output.transform, row, col, offset="center")
         tags = source.tags()
         valid_spectrum = valid_spectrum and np.isfinite(spectrum).all()
@@ -668,6 +752,8 @@ def pixel_info(map_path: Path, source_path: Path, source_name: str | None,
                 "wavelength_unit": model["spectral"]["axis_unit"],
                 "response": model["response_names"][response_index],
                 "prediction": prediction if math.isfinite(prediction) and prediction != output.nodata else None,
+                "spectral_novelty_ratio": applicability_score,
+                "outside_calibration_reference": applicability_score > 1.0 if applicability_score is not None else None,
                 "source_metadata": tags}
 
 

@@ -16,7 +16,7 @@
     inspector: $('mapInspector'), title: $('inspectorTitle'), summary: $('inspectorSummary'),
     downloadMap: $('downloadPredictionMap'), downloadMetadata: $('downloadMapMetadata'),
     mapCanvas: $('mappingPreview'), mode: $('mapViewMode'), min: $('mapPreviewMin'), max: $('mapPreviewMax'),
-    legendScale: $('mapPreviewLegendScale'), showPrediction: $('showPredictionMap'), showScene: $('showFalseColorScene'),
+    legendScale: $('mapPreviewLegendScale'), showPrediction: $('showPredictionMap'), showApplicability: $('showApplicabilityMap'), showScene: $('showFalseColorScene'),
     mapResponse: $('mapResponseSelect'),
     valid: $('mapPreviewValid'), drawRoi: $('toggleRoiDraw'), finishRoi: $('finishRoi'), clearRoi: $('clearRoi'),
     pixelStatus: $('mapPixelStatus'), rawMetadata: $('mapRawMetadata'), metadata: $('mapMetadataDetails'),
@@ -27,7 +27,7 @@
 
   let localReady = false, model = null, modelFileName = '', uploadId = '', sceneInfo = null;
   let previousPartialRangePossible = false;
-  let mapId = '', mapInfo = null, preview = null, previewData = null, scenePreviewData = null, mapDisplayMode = 'prediction', currentMapResponseIndex = 0;
+  let mapId = '', mapInfo = null, preview = null, previewData = null, applicabilityPreviewData = null, scenePreviewData = null, mapDisplayMode = 'prediction', currentMapResponseIndex = 0;
   let drawingRoi = false, roiVertices = [], currentSpectrum = null, resizeObserver = null;
 
   function selectedResponseIndices() {
@@ -152,7 +152,7 @@
     if (file.size > 12 * 1024 * 1024) { model = null; ui.modelStatus.textContent = 'Model JSON exceeds the 12 MB safety limit.'; setReadyMessage(); return; }
     try {
       const parsed = JSON.parse(await file.text());
-      if (parsed.format !== 'canopy-spatial-model' || parsed.version !== 1) throw new Error('Choose a Canopy reusable spatial model JSON.');
+      if (parsed.format !== 'canopy-spatial-model' || ![1, 2].includes(parsed.version)) throw new Error('Choose a Canopy reusable spatial model JSON.');
       if (!parsed.response_names?.length || !parsed.spectral?.columns?.length || !parsed.coefficients?.length) throw new Error('This model JSON is missing response, spectral band, or coefficient information.');
       model = parsed; modelFileName = file.name; previousPartialRangePossible = false;
       ui.responseOptions.replaceChildren();
@@ -225,7 +225,8 @@
       if (job.state !== 'complete') throw new Error(job.error || job.message || 'The local mapping job failed.');
       ui.completeTitle.textContent = job.filename;
       const traitCount = job.summary.responses?.length || 1;
-      ui.completeSummary.textContent = `${traitCount} trait layer${traitCount === 1 ? '' : 's'} · ${job.summary.width.toLocaleString()} × ${job.summary.height.toLocaleString()} native pixels · ${job.summary.band_alignment} · ${job.summary.crs}`;
+      const applicabilityText = job.summary.applicability?.available ? ` · ${Number(job.summary.applicability.flagged_percent || 0).toFixed(1)}% outside calibration reference` : '';
+      ui.completeSummary.textContent = `${traitCount} trait layer${traitCount === 1 ? '' : 's'} · ${job.summary.width.toLocaleString()} × ${job.summary.height.toLocaleString()} native pixels · ${job.summary.band_alignment} · ${job.summary.crs}${applicabilityText}`;
       ui.open.href = `mapping.html?map=${encodeURIComponent(job.job_id)}#mapInspector`;
       ui.complete.hidden = false; ui.progressBar.style.width = '100%'; ui.progressText.textContent = 'Full-resolution map complete. The original raster grid and georeferencing were retained.';
     } catch (error) { ui.progressText.textContent = `Mapping stopped: ${error.message}`; }
@@ -238,6 +239,15 @@
     const t = Math.max(0, Math.min(1, (value - low) / (high - low || 1))) * (ramp.length - 1), i = Math.floor(t), f = t - i, a = ramp[i], b = ramp[Math.min(i + 1, ramp.length - 1)];
     return [0, 1, 2].map(k => Math.round(a[k] * (1 - f) + b[k] * f));
   }
+  function noveltyColor(value) {
+    const stops = [[0, [49, 91, 65]], [.75, [143, 173, 124]], [1, [226, 207, 145]], [1.5, [202, 127, 78]], [3, [166, 72, 58]]];
+    const bounded = Math.max(0, Math.min(3, value));
+    for (let index = 1; index < stops.length; index++) if (bounded <= stops[index][0]) {
+      const [left, a] = stops[index - 1], [right, b] = stops[index], fraction = (bounded - left) / (right - left);
+      return [0, 1, 2].map(channel => Math.round(a[channel] * (1 - fraction) + b[channel] * fraction));
+    }
+    return stops[stops.length - 1][1];
+  }
   function canvasSize(canvas, aspect = 2) {
     const width = Math.max(320, Math.floor(canvas.clientWidth || 700));
     const height = Math.max(160, Math.floor(width / aspect));
@@ -245,7 +255,7 @@
     return { width, height };
   }
   function drawPreview() {
-    const displayData = mapDisplayMode === 'scene' && scenePreviewData ? scenePreviewData : previewData;
+    const displayData = mapDisplayMode === 'scene' && scenePreviewData ? scenePreviewData : mapDisplayMode === 'applicability' && applicabilityPreviewData ? applicabilityPreviewData : previewData;
     if (!displayData) return;
     const canvas = ui.mapCanvas, { width, height } = canvasSize(canvas, displayData.width / displayData.height), ctx = canvas.getContext('2d');
     const overview = document.createElement('canvas'); overview.width = displayData.width; overview.height = displayData.height;
@@ -263,6 +273,9 @@
     ui.showPrediction.setAttribute('aria-pressed', String(mode === 'prediction'));
     ui.showScene.classList.toggle('is-active', mode === 'scene');
     ui.showScene.setAttribute('aria-pressed', String(mode === 'scene'));
+    ui.showApplicability.classList.toggle('is-active', mode === 'applicability');
+    ui.showApplicability.setAttribute('aria-pressed', String(mode === 'applicability'));
+    if (mode !== 'applicability') ui.legendScale.classList.remove('applicability-scale');
     if (mode === 'prediction' && previewData) {
       const trait = currentTraitSummary();
       const unit = trait.response_unit ? ` ${trait.response_unit}` : '';
@@ -272,6 +285,18 @@
       ui.mapCanvas.setAttribute('aria-label', `Predicted ${trait.response} map overview. Click a pixel to inspect its spectrum; draw an ROI to summarize an area.`);
       drawPreview(); return;
     }
+    if (mode === 'applicability') {
+      if (applicabilityPreviewData) {
+        ui.min.textContent = '0 · within reference'; ui.max.textContent = '>1 · beyond reference';
+        ui.legendScale.hidden = false; ui.legendScale.classList.add('applicability-scale');
+        const summary = mapInfo?.summary?.applicability || {};
+        ui.valid.textContent = `${(summary.flagged_pixels || 0).toLocaleString()} pixels flagged · ${Number(summary.flagged_percent || 0).toFixed(1)}%`;
+        ui.pixelStatus.textContent = 'Applicability view: brighter orange/red pixels exceed the empirical calibration reference envelope. Click a pixel to inspect its spectrum and novelty ratio.';
+        ui.mapCanvas.setAttribute('aria-label', 'Spectral novelty map. Values above one exceed the calibration reference envelope; this is not a prediction interval.');
+        drawPreview(); return;
+      }
+      loadApplicabilityLayer(); return;
+    }
     if (scenePreviewData) {
       ui.min.textContent = 'Original scene'; ui.max.textContent = 'False-color display';
       ui.legendScale.hidden = true; ui.valid.textContent = scenePreviewData.composition;
@@ -280,6 +305,28 @@
       drawPreview(); return;
     }
     loadScenePreview();
+  }
+  async function loadApplicabilityLayer() {
+    if (!mapInfo?.summary?.applicability?.available) { ui.pixelStatus.textContent = mapInfo?.summary?.applicability?.note || 'Applicability diagnostic is unavailable for this map.'; setMapDisplay('prediction'); return; }
+    ui.pixelStatus.textContent = 'Loading the full-scene spectral novelty overview…';
+    try {
+      const { response } = await api(`${mapInfo.preview_url}?layer=applicability`), bytes = await response.arrayBuffer();
+      const width = Number(response.headers.get('X-Canopy-width')), height = Number(response.headers.get('X-Canopy-height'));
+      const sourceWidth = Number(response.headers.get('X-Canopy-source-width')), sourceHeight = Number(response.headers.get('X-Canopy-source-height'));
+      const values = new Float32Array(bytes), valid = [...values].filter(value => Number.isFinite(value) && value !== -9999), high = Math.max(1.15, Math.min(4, valid.sort((a,b)=>a-b)[Math.floor((valid.length - 1) * .98)] || 1.5)), image = new ImageData(width, height);
+      for (let index = 0; index < values.length; index++) {
+        const value = values[index], offset = index * 4;
+        if (!Number.isFinite(value) || value === -9999) { image.data[offset + 3] = 0; continue; }
+        const rgb = noveltyColor(value);
+        image.data[offset] = rgb[0]; image.data[offset + 1] = rgb[1]; image.data[offset + 2] = rgb[2]; image.data[offset + 3] = 255;
+      }
+      applicabilityPreviewData = { image, width, height, sourceWidth, sourceHeight, low: 0, high };
+      ui.min.textContent = '0 · within reference'; ui.max.textContent = '>1 · beyond reference'; ui.legendScale.hidden = false; ui.legendScale.classList.add('applicability-scale');
+      const summary = mapInfo.summary.applicability;
+      ui.valid.textContent = `${summary.flagged_pixels.toLocaleString()} pixels flagged · ${Number(summary.flagged_percent || 0).toFixed(1)}%`;
+      ui.pixelStatus.textContent = 'Applicability view: brighter orange/red pixels exceed the empirical calibration reference envelope. Click a pixel to inspect its spectrum and novelty ratio.';
+      drawPreview();
+    } catch (error) { ui.pixelStatus.textContent = `Could not load applicability overview: ${error.message}`; setMapDisplay('prediction'); }
   }
   function currentTraitSummary() {
     return mapInfo?.summary.responses?.find(item => item.model_response_index === currentMapResponseIndex) || mapInfo?.summary;
@@ -298,6 +345,8 @@
       ['Signal scaling', `source × ${summary.value_scale} + ${summary.value_offset}`],
       ['PLSR details', `${mapInfo.model.selected_components} components · ${mapInfo.model.preprocessing} · ${mapInfo.model.training?.samples ?? 'unknown'} calibration samples`]
     ];
+    if (summary.applicability?.available) details.push(['Applicability diagnostic', `${summary.applicability.flagged_pixels.toLocaleString()} / ${summary.applicability.valid_pixels.toLocaleString()} pixels exceed the empirical reference envelope (${Number(summary.applicability.flagged_percent).toFixed(1)}%)`]);
+    else if (summary.applicability?.note) details.push(['Applicability diagnostic', summary.applicability.note]);
     details.forEach(([label, text]) => { const block = document.createElement('div'), term = document.createElement('dt'), desc = document.createElement('dd'); term.textContent = label; desc.textContent = String(text); block.append(term, desc); ui.metadata.append(block); });
     ui.rawMetadata.textContent = JSON.stringify(summary, null, 2);
   }
@@ -307,6 +356,7 @@
     if (!mapInfo) return;
     mapDisplayMode = 'prediction';
     ui.showPrediction.classList.add('is-active'); ui.showPrediction.setAttribute('aria-pressed', 'true');
+    ui.showApplicability.classList.remove('is-active'); ui.showApplicability.setAttribute('aria-pressed', 'false'); ui.legendScale.classList.remove('applicability-scale');
     ui.showScene.classList.remove('is-active'); ui.showScene.setAttribute('aria-pressed', 'false');
     const trait = currentTraitSummary();
     renderTraitDetails();
@@ -328,10 +378,10 @@
       }
       if (requestIndex !== currentMapResponseIndex) return;
       previewData = { image, width, height, sourceWidth, sourceHeight, low, high };
-      const unit = trait.response_unit ? ` ${trait.response_unit}` : '';
+    const unit = trait.response_unit ? ` ${trait.response_unit}` : '';
       ui.min.textContent = `${low.toPrecision(5)}${unit}`; ui.max.textContent = `${high.toPrecision(5)}${unit}`; ui.valid.textContent = `${trait.valid_pixels.toLocaleString()} valid predictions`;
       ui.legendScale.hidden = false; drawPreview();
-      ui.pixelStatus.textContent = `Showing ${trait.response}. Click a pixel to inspect its source spectrum and prediction.`;
+      ui.pixelStatus.textContent = `Showing ${trait.response}. Click a pixel to inspect its source spectrum, prediction, and applicability diagnostic.`;
     } catch (error) { if (requestIndex === currentMapResponseIndex) ui.pixelStatus.textContent = `Could not load ${trait.response} preview: ${error.message}`; }
   }
   async function loadScenePreview() {
@@ -364,12 +414,15 @@
       const responses = value.summary.responses || [{ response: value.summary.response, response_unit: value.summary.response_unit, band: 1, model_response_index: currentMapResponseIndex, valid_pixels: value.summary.valid_pixels, prediction_min: value.summary.prediction_min, prediction_mean: value.summary.prediction_mean, prediction_max: value.summary.prediction_max }];
       ui.mapResponse.replaceChildren(...responses.map(trait => new Option(trait.response, String(trait.model_response_index))));
       ui.mapResponse.value = String(currentMapResponseIndex); ui.mapResponse.disabled = responses.length < 2;
+      ui.showApplicability.disabled = !value.summary.applicability?.available;
+      ui.showApplicability.title = value.summary.applicability?.note || 'Spectral novelty diagnostic';
       ui.downloadMap.href = value.download_url; ui.downloadMap.download = value.filename;
       renderTraitDetails(); await loadTraitLayer();
       ui.inspector.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (error) { ui.pixelStatus.textContent = `Could not load map inspector: ${error.message}`; }
   }
   ui.showPrediction.addEventListener('click', () => setMapDisplay('prediction'));
+  ui.showApplicability.addEventListener('click', () => setMapDisplay('applicability'));
   ui.showScene.addEventListener('click', () => setMapDisplay('scene'));
   ui.mapResponse.addEventListener('change', () => { currentMapResponseIndex = Number(ui.mapResponse.value); loadTraitLayer(); });
   function setSpectrum(data, title, subtitle, standardDeviation = null) {
@@ -409,7 +462,7 @@
     const [col, row] = pixelAtEvent(event);
     if (drawingRoi) { roiVertices.push([col + .5, row + .5]); ui.finishRoi.disabled = roiVertices.length < 3; ui.clearRoi.disabled = false; drawPreview(); ui.pixelStatus.textContent = `ROI vertex ${roiVertices.length} · pixel column ${col}, row ${row}`; return; }
     ui.pixelStatus.textContent = `Reading spectrum at row ${row}, column ${col}…`;
-    try { const { value } = await api(`/api/geospatial/maps/${mapId}/pixel?row=${row}&col=${col}&response_index=${responseIndex}`); if (responseIndex !== currentMapResponseIndex) return; if (value.prediction == null) { ui.pixelStatus.textContent = `NoData at row ${row}, column ${col} · map coordinate ${Number(value.x).toPrecision(7)}, ${Number(value.y).toPrecision(7)} · ${value.crs}`; return; } setSpectrum({ spectrum: value.sampled_spectrum, wavelengths: value.wavelengths, wavelength_unit: value.wavelength_unit }, `Pixel spectrum · row ${row}, column ${col}`, `Predicted ${value.response}: ${value.prediction.toPrecision(6)} · map coordinate ${Number(value.x).toPrecision(7)}, ${Number(value.y).toPrecision(7)} · ${value.crs}`); }
+    try { const { value } = await api(`/api/geospatial/maps/${mapId}/pixel?row=${row}&col=${col}&response_index=${responseIndex}`); if (responseIndex !== currentMapResponseIndex) return; if (value.prediction == null) { ui.pixelStatus.textContent = `NoData at row ${row}, column ${col} · map coordinate ${Number(value.x).toPrecision(7)}, ${Number(value.y).toPrecision(7)} · ${value.crs}`; return; } const applicabilityText = value.spectral_novelty_ratio == null ? 'applicability unavailable' : `spectral novelty ${value.spectral_novelty_ratio.toFixed(2)}${value.outside_calibration_reference ? ' · beyond calibration reference' : ' · within calibration reference'}`; setSpectrum({ spectrum: value.sampled_spectrum, wavelengths: value.wavelengths, wavelength_unit: value.wavelength_unit }, `Pixel spectrum · row ${row}, column ${col}`, `Predicted ${value.response}: ${value.prediction.toPrecision(6)} · ${applicabilityText} · map coordinate ${Number(value.x).toPrecision(7)} · ${value.crs}`); }
     catch (error) { ui.pixelStatus.textContent = error.message; }
   });
   ui.drawRoi.addEventListener('click', () => { drawingRoi = !drawingRoi; roiVertices = []; ui.drawRoi.textContent = drawingRoi ? 'Cancel ROI' : 'Draw ROI'; ui.mode.textContent = drawingRoi ? 'ADD ROI VERTICES' : 'CLICK A PIXEL'; ui.finishRoi.disabled = true; ui.clearRoi.disabled = true; ui.pixelStatus.textContent = drawingRoi ? 'Click vertices around the area, then choose Summarize ROI.' : 'Click a map pixel or draw a polygon ROI.'; drawPreview(); });

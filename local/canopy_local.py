@@ -891,10 +891,15 @@ class CanopyHandler(SimpleHTTPRequestHandler):
             self.send_json({"error": "This map session has expired."}, 404)
             return
         try:
-            response_index = int(query.get("response_index", [record["response_index"]])[0])
-            if response_index not in record.get("response_indices", [record["response_index"]]):
-                raise ValueError("The selected trait layer is not included in this output map.")
-            output_band = record.get("response_indices", [record["response_index"]]).index(response_index) + 1
+            if query.get("layer", [""])[0] == "applicability":
+                if not record["summary"].get("applicability", {}).get("available"):
+                    raise ValueError(record["summary"].get("applicability", {}).get("note", "Applicability layer is unavailable."))
+                output_band = len(record.get("response_indices", [record["response_index"]])) + 1
+            else:
+                response_index = int(query.get("response_index", [record["response_index"]])[0])
+                if response_index not in record.get("response_indices", [record["response_index"]]):
+                    raise ValueError("The selected trait layer is not included in this output map.")
+                output_band = record.get("response_indices", [record["response_index"]]).index(response_index) + 1
             values, metadata = load_mapper().preview_values(record["path"], band_index=output_band)
             payload = values.astype("<f4", copy=False).tobytes()
             self.send_response(200)

@@ -173,6 +173,44 @@ def _predict(model: dict[str, Any], x: np.ndarray, components: int) -> np.ndarra
     return (x - model["x_mean"]) @ coefficients + model["y_mean"]
 
 
+def _applicability_reference(model: dict[str, Any], x: np.ndarray, components: int) -> dict[str, Any] | None:
+    """Build a transparent PLS-score and residual envelope for map-domain flags.
+
+    The resulting ratios are spectral novelty diagnostics, not probabilities or
+    prediction intervals. Their limits are empirical 95th percentiles of the
+    fitted calibration samples and are recorded with the exported model.
+    """
+    actual = min(components, model["components"])
+    if actual < 1 or x.shape[1] != len(model["x_mean"]):
+        return None
+    weights = np.column_stack(model["weights"][:actual])
+    loadings = np.column_stack(model["x_loadings"][:actual])
+    score_projection = weights @ np.linalg.pinv(loadings.T @ weights)
+    centered = x - model["x_mean"]
+    scores = centered @ score_projection
+    score_mean = scores.mean(axis=0)
+    score_scale = scores.std(axis=0, ddof=1)
+    score_scale[~np.isfinite(score_scale) | (score_scale < 1e-12)] = 1.0
+    t2 = np.sum(((scores - score_mean) / score_scale) ** 2, axis=1)
+    q_residual = np.linalg.norm(centered - scores @ loadings.T, axis=1)
+    t2_limit = max(float(np.percentile(t2, 95)), 1e-12)
+    q_limit = max(float(np.percentile(q_residual, 95)), 1e-12)
+    return {
+        "score_projection": score_projection.tolist(),
+        "x_loadings": loadings.tolist(),
+        "score_mean": score_mean.tolist(),
+        "score_scale": score_scale.tolist(),
+        "t2_limit": t2_limit,
+        "q_residual_limit": q_limit,
+    "sample_t2_ratio": (t2 / t2_limit).tolist(),
+    "sample_q_residual_ratio": (q_residual / q_limit).tolist(),
+    "sample_novelty_ratio": np.maximum(t2 / t2_limit, q_residual / q_limit).tolist(),
+        "reference_percentile": 95,
+        "reference_samples": int(x.shape[0]),
+        "method": "maximum of normalized PLS score distance (T2) and orthogonal spectral residual (Q)",
+    }
+
+
 def _metric(observed: np.ndarray, predicted: np.ndarray) -> dict[str, float | None]:
     """Report predictive R², Pearson r, RMSE, bias, and response range."""
     obs_ss = float(np.sum((observed - observed.mean()) ** 2))
@@ -735,6 +773,10 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
     final_model = _fit_nipals(final_x, final_y_scaled, best_components)
     map_coefficients = _regression_coefficients(final_model, best_components) * final_y_scale[None, :]
     model_y_mean = final_y_center + final_model["y_mean"] * final_y_scale
+    # Applicability is defined on spectral predictors only. Mixed spectral and
+    # field-covariate models do not export a spectral-domain reference because
+    # the auxiliary fields may not be present for every mapped pixel.
+    applicability_reference = _applicability_reference(final_model, final_x[:, :spectral_count], best_components) if not metadata_labels else None
     spectral_center = x_raw.mean(axis=0) if payload["preprocess"] == "center" else np.zeros(spectral_count, dtype=float)
     original_x_ids = {str(row.get(id_column, "")).strip() for row in spectra["data"] if not _missing(row.get(id_column))}
     original_y_ids = {str(row.get(id_column, "")).strip() for row in traits["data"] if not _missing(row.get(id_column))}
@@ -756,6 +798,12 @@ def run_analysis(payload: dict[str, Any], progress_callback: ProgressCallback | 
         "scores": score_by_response,
         "bestComp": best_components,
         "finalModel": {"loadings": np.asarray(final_model["loadings"]).tolist(), "components": final_model["components"], "coefficients": map_coefficients.tolist(), "xMean": final_model["x_mean"].tolist(), "yMean": model_y_mean.tolist(), "spectralCenter": spectral_center.tolist()},
+        "applicability": applicability_reference,
+        "applicabilitySamples": ([{"sample_id": str(sample_id),
+                                   "t2_ratio": applicability_reference["sample_t2_ratio"][index],
+                                   "q_residual_ratio": applicability_reference["sample_q_residual_ratio"][index],
+                                   "novelty_ratio": applicability_reference["sample_novelty_ratio"][index]}
+                                  for index, sample_id in enumerate(matched_ids)] if applicability_reference else []),
         "predictorLabels": predictor_labels,
         "metadataLabels": metadata_labels,
         "metadataPredictors": metadata_predictors,
@@ -1230,14 +1278,24 @@ json.dumps(result, allow_nan=False)
     $('#transferShiftNote').textContent=`Response: ${r.yCols[responseIndex]}${r.transferStrataColumn?` · breakdown: ${r.transferStrataColumn} = ${stratum}`:''}`;
     responseSelect.onchange=()=>drawPairwiseTransfer(r);stratumSelect.onchange=()=>drawPairwiseTransfer(r);
   }
+  function renderApplicabilityDiagnostics(r){
+    const card=$('#applicabilityCard'),host=$('#applicabilitySamples'),summary=$('#applicabilitySummary'),samples=r.applicabilitySamples||[];
+    card.hidden=!r.applicability||!samples.length;
+    if(card.hidden)return;
+    const flagged=samples.filter(item=>item.novelty_ratio>1).length;
+    summary.textContent=`${flagged} of ${samples.length} calibration spectra exceed the empirical reference envelope in the fitted PLS space. The threshold is a screening reference, not an error rate or guarantee.`;
+    const ordered=samples.slice().sort((a,b)=>b.novelty_ratio-a.novelty_ratio).slice(0,30);
+    host.innerHTML=`<div class="applicability-table-scroll"><table class="transfer-matrix-table applicability-table"><thead><tr><th scope="col">Sample ID</th><th scope="col">Novelty ratio</th><th scope="col">PLS score distance / limit</th><th scope="col">Q residual / limit</th><th scope="col">Screen</th></tr></thead><tbody>${ordered.map(item=>`<tr><th scope="row" title="${esc(item.sample_id)}">${esc(item.sample_id)}</th><td>${fmt(item.novelty_ratio,3)}</td><td>${fmt(item.t2_ratio,3)}</td><td>${fmt(item.q_residual_ratio,3)}</td><td>${item.novelty_ratio>1?'Beyond reference':'Within reference'}</td></tr>`).join('')}</tbody></table></div>`;
+  }
   function render(r){
     if(!customJobRunning){customDownloadUrl='';$('#customPipelineResults').hidden=true;$('#customPipelineLogDetails').hidden=true;$('#customPipelineProgress').hidden=true;$('#customPipelineState').textContent=customScriptSource?'SCRIPT READY':'READY WHEN SCRIPT SELECTED';$('#customPipelineSummary').textContent='PLSR complete. Select a script that reads the named Canopy inputs and writes results to its output directory.';}
     $('#results').hidden=false;
     const mappingModelButton=$('#downloadMappingModel'),mappingPackageButton=$('#downloadMappingPackage');if(mappingModelButton){mappingModelButton.disabled=Boolean(r.metadataPredictors?.length);mappingModelButton.title=r.metadataPredictors?.length?'Mapping models cannot contain additional field-level predictors.':'Save coefficients, preprocessing, response labels, and spectral-axis metadata for full-resolution local raster mapping.';}if(mappingPackageButton){mappingPackageButton.disabled=Boolean(r.metadataPredictors?.length);mappingPackageButton.title=r.metadataPredictors?.length?'Local raster mapping requires a spectral-only calibration.':'Export model, band catalog, matched calibration matrix, and run record for the local raster mapper.';}
-    $('#resultSummary').textContent=`${r.joined} matched samples · ${r.xCols.length} bands · ${r.xAxis.domains.join(' / ')} · nested ${r.validation==='loo'?(r.cvGroupCol?'leave-one-group-out':'leave-one-out'):(r.cvGroupCol?'repeated '+r.folds+'-fold grouped CV':'repeated '+r.folds+'-fold CV')}${r.pairwiseTransferEnabled?' · pairwise transfer assessment':''} · ${r.bestComp} final components${r.metadataPredictors?.length?` · ${r.metadataPredictors.length} additional predictors`:''}`;
+      $('#resultSummary').textContent=`${r.joined} matched samples · ${r.xCols.length} bands · ${r.xAxis.domains.join(' / ')} · nested ${r.validation==='loo'?(r.cvGroupCol?'leave-one-group-out':'leave-one-out'):(r.cvGroupCol?'repeated '+r.folds+'-fold grouped CV':'repeated '+r.folds+'-fold CV')}${r.pairwiseTransferEnabled?' · pairwise transfer assessment':''} · ${r.bestComp} final components${r.metadataPredictors?.length?` · ${r.metadataPredictors.length} additional predictors`:''}${r.applicability?' · spectral-domain reference ready':''}`;
     const trait=$('#traitSelect');trait.innerHTML=r.yCols.map((name,i)=>`<option value="${i}">${esc(name)}${r.responseUnits?.[name]?` (${esc(r.responseUnits[name])})`:''}</option>`).join('');trait.onchange=()=>{renderTrait(r,Number(trait.value));drawPairwiseTransfer(r);};
     drawLoadings(r);renderTrait(r,0);
     drawPairwiseTransfer(r);
+    renderApplicabilityDiagnostics(r);
     $('.correlation-card').hidden=!r.correlationEnabled;$('.heatmap-card').hidden=!r.heatmapEnabled;$('.vip-card').hidden=!r.vipEnabled;
     if(r.correlationEnabled)drawCorrelationMatrix(r);
     const warnings=[];
@@ -1248,6 +1306,7 @@ json.dumps(result, allow_nan=False)
     setNotice(warnings.join(' '));$('#validationNotice').className='notice';updateStatus();if(!state.batchProgress)$('#results').scrollIntoView({behavior:'smooth',block:'start'});
     const custom=$('#customAnalysis');custom.hidden=false;custom.classList.remove('custom-reveal');requestAnimationFrame(()=>custom.classList.add('custom-reveal'));
     state.manifest={app:'Canopy Spectral Ecology Workbench',version:'0.1.0',created_at:new Date().toISOString(),software:{analysis:'Embedded Python NIPALS PLSR via Pyodide',pyodide:'0.29.5',browser:navigator.userAgent,source_file:'assets/js/app.js'},input_files:state.files,alignment:{id_column:r.id,matched_samples:r.joined,unmatched_spectra:r.unmatchedX,unmatched_responses:r.unmatchedY,blank_id_spectra:r.blankIdX,blank_id_responses:r.blankIdY,missing_value_samples_removed:r.missingSamples,missing_value_spectra_rows_excluded:r.missingX,missing_value_response_rows_excluded:r.missingY,na_marker_rows_detected_spectra:naSpectra,na_marker_rows_detected_responses:naTraits},settings:{method:'PLSR NIPALS, multiresponse',selected_responses:r.selectedResponses,response_units:r.responseUnits||{},signal_measure:state.activeRunConfig?.signalMeasure||$('#signalMeasure').value,signal_unit:state.activeRunConfig?.signalUnit??($('#signalUnit').value||null),validation:r.validation,performance_validation:r.evaluationValidation,outer_fold_selected_components:r.outerComponentCounts,group_column:r.groupCol||null,group_column_key:r.groupColumnKey||null,cross_validation_group_column:r.cvGroupCol||null,experimental_setup:{pairwise_group_transfer:r.pairwiseTransferEnabled,transfer_group_column:r.pairwiseTransferEnabled?r.groupCol:null,transfer_group_column_key:r.pairwiseTransferEnabled?r.groupColumnKey:null,breakdown_column:r.transferStrataColumn||null,breakdown_column_key:r.transferStrataKey||null,within_source_component_group_column:r.transferInnerGroupColumn||null,within_source_component_group_column_key:r.transferInnerGroupKey||null,final_model_fit:'all complete matched samples'},folds:r.folds,repeats:r.repeats,seed:r.seed,maximum_components:state.activeRunConfig?.components??Number($('#components').value),selected_components:r.bestComp,preprocessing:r.preprocess,additional_predictors:r.metadataPredictors.map(item=>({column:item.column,encoding:item.kind})),follow_on_analyses:{wold_style_vip:r.vipEnabled,prediction_heatmap:r.heatmapEnabled,spectral_trait_correlation_matrix:r.correlationEnabled,correlation_test:'two-sided Pearson, nominal p-values unadjusted for multiple comparisons'},selection_metric:'mean response-standardized RMSE across responses',response_scaling:state.activeRunConfig?.responseStandardize?'training-fold z-score for fitting; outputs inverse-transformed to original units':'raw response values',reported_r2:'predictive R2 = 1 - SSE/SST on nested held-out predictions; Pearson correlation is reported separately'},spectral_axis:{unit:r.xAxis.unit,label:r.xAxis.axisLabel,range:[Math.min(...r.xAxis.values),Math.max(...r.xAxis.values)],domains:r.xAxis.domains},dimensions:{samples:r.joined,spectral_bands:r.xCols.length,responses:r.yCols,additional_predictor_columns:r.metadataLabels.length,additional_predictor_features:r.metadataLabels,model_predictors:r.predictorLabels.length},metrics:Object.fromEntries(r.yCols.map((k,i)=>[k,{...r.metrics[i],unit:r.responseUnits?.[k]||null}])),notes:['Performance metrics use nested validation: outer held-out folds are scored after component count is selected using inner folds. Component diagnostic scores use repeated CV on the complete dataset and are not independent performance estimates.',r.cvGroupCol?`Nested validation kept ${r.cvGroupCol} groups intact.`:r.pairwiseTransferEnabled?`Nested performance validation used sample-level folds; directed pairwise transfer separately held out each ${r.groupCol} source/target pair.`:'Folds were randomly assigned without grouping by plot, site, campaign, or acquisition.','Pearson heatmap p-values are nominal and unadjusted for multiple comparisons; interpret as exploratory.',...(r.pairwiseTransferEnabled?['Pairwise transfer fits each source group only, selects components within that source, evaluates each other target group, and then fits the final production model on all complete matched samples. Spectral and trait shifts are standardized descriptive diagnostics; transfer RMSE gap is not a causal estimate of concept shift.']:[]),r.metadataPredictors.length?'Selected non-spectral fields were encoded as numeric columns or one-hot categorical levels; auxiliary predictors were standardized using each training fold.':'No additional non-spectral predictors were selected.','Rows with missing values in unused columns are retained; only fields selected for the run determine complete-case exclusions.','Response units are supplied by the user or inferred from the response header and are not independently validated.','Browser app; files were processed locally.']};state.manifest.spatial_mapping={enabled:false,status:'not run'};
+    state.manifest.applicability_domain=r.applicability?{available:true,method:r.applicability.method,reference_percentile:r.applicability.reference_percentile,reference_samples:r.applicability.reference_samples,t2_limit:r.applicability.t2_limit,q_residual_limit:r.applicability.q_residual_limit,interpretation:'Spectral novelty diagnostic only; values above the normalized reference envelope do not represent probabilities, prediction intervals, or guaranteed model failure.'}:{available:false,reason:'Not available for this model design.'};
     updateCustomPipelineControls();
   }
 
@@ -1428,7 +1487,9 @@ json.dumps(result, allow_nan=False)
   function spatialModelObject(r=state.result){
     if(!r)throw new Error('Run a PLSR model before exporting a mapping model.');
     if(r.metadataPredictors?.length)throw new Error('Raster mapping requires a spectral-only model; this fit includes additional predictors.');
-    return {format:'canopy-spatial-model',version:1,model_name:'Canopy PLSR mapping model',created_at:new Date().toISOString(),response_names:r.yCols,selected_components:r.bestComp,spectral:{columns:r.xCols,axis_values:r.xAxis.values,axis_unit:r.xAxis.unit,axis_label:r.xAxis.axisLabel},preprocessing:r.preprocess,spectral_center:r.finalModel.spectralCenter,x_mean:r.finalModel.xMean,coefficients:r.finalModel.coefficients,y_mean:r.finalModel.yMean,response_units:r.responseUnits||{},additional_predictors:[],input_signal:{measure:state.activeRunConfig?.signalMeasure||$('#signalMeasure').value,unit:state.activeRunConfig?.signalUnit??($('#signalUnit').value||null)},training:{samples:r.joined,source_manifest_created_at:state.manifest?.created_at,validation:r.validation,group_column:r.groupCol||null,cv_metrics:Object.fromEntries(r.yCols.map((name,index)=>[name,{...r.metrics[index],unit:r.responseUnits?.[name]||null}]))},method:'PLSR NIPALS; final calibration fit to complete matched samples using the selected component count'};
+    const a=r.applicability;
+    const applicability=a?Object.fromEntries(['score_projection','x_loadings','score_mean','score_scale','t2_limit','q_residual_limit','reference_percentile','reference_samples','method'].map(key=>[key,a[key]])):null;
+    return {format:'canopy-spatial-model',version:2,model_name:'Canopy PLSR mapping model',created_at:new Date().toISOString(),response_names:r.yCols,selected_components:r.bestComp,spectral:{columns:r.xCols,axis_values:r.xAxis.values,axis_unit:r.xAxis.unit,axis_label:r.xAxis.axisLabel},preprocessing:r.preprocess,spectral_center:r.finalModel.spectralCenter,x_mean:r.finalModel.xMean,coefficients:r.finalModel.coefficients,y_mean:r.finalModel.yMean,response_units:r.responseUnits||{},additional_predictors:[],applicability,input_signal:{measure:state.activeRunConfig?.signalMeasure||$('#signalMeasure').value,unit:state.activeRunConfig?.signalUnit??($('#signalUnit').value||null)},training:{samples:r.joined,source_manifest_created_at:state.manifest?.created_at,validation:r.validation,group_column:r.groupCol||null,cv_metrics:Object.fromEntries(r.yCols.map((name,index)=>[name,{...r.metrics[index],unit:r.responseUnits?.[name]||null}]))},method:'PLSR NIPALS; final calibration fit to complete matched samples using the selected component count'};
   }
   function predictionRows(r){const rows=[['sample_id',...r.yCols.flatMap(name=>{const label=r.responseUnits?.[name]?`${name} (${r.responseUnits[name]})`:name;return [`${label}_observed`,`${label}_nested_held_out_predicted`];})]];r.ids.forEach((id,i)=>rows.push([id,...r.yCols.flatMap((_,j)=>[r.Y[i][j],r.predictions[i][j]])]));return rows;}
   function outputFiles(){
@@ -1436,6 +1497,7 @@ json.dumps(result, allow_nan=False)
     const files=[],add=(name,content)=>files.push({name,content});
     const manifest=JSON.stringify(state.manifest,null,2),predictions=csvText(predictionRows(r));
     add('run_manifest.json',manifest);add('nested_validation_predictions_by_sample.csv',predictions);
+    if(r.applicabilitySamples?.length)add('calibration_spectral_applicability.csv',csvText([['sample_id','pls_score_distance_over_reference_limit','q_residual_over_reference_limit','novelty_ratio','outside_reference_envelope'],...r.applicabilitySamples.map(item=>[item.sample_id,item.t2_ratio,item.q_residual_ratio,item.novelty_ratio,item.novelty_ratio>1])]));
     if(r.pairwiseTransferEnabled)add('pairwise_group_transfer.csv',csvText([['train_group','test_group','response','response_unit','breakdown_field','breakdown_value','test_n','source_n','source_stratum_n','components','r2_predictive','pearson_r','rmse','bias','spectral_shift_mean_abs_smd','trait_label_shift_smd','source_cv_rmse','transfer_rmse_gap'],...r.pairwiseTransfers.map(item=>[item.trainGroup,item.testGroup,r.yCols[item.responseIndex],r.responseUnits?.[r.yCols[item.responseIndex]]||'',r.transferStrataColumn||'',item.stratum,item.n,item.sourceN,item.sourceStratumN??item.sourceN,item.components,item.r2,item.correlation,item.rmse,item.bias,item.spectralShift,item.labelShift,item.sourceCvRmse,item.transferRmseGap])]));
     add('matched_model_matrix.csv',csvText([['sample_id',...r.predictorLabels.map(label=>`X_${label}`),...r.yCols.map(label=>`Y_${label}${r.responseUnits?.[label]?` (${r.responseUnits[label]})`:''}`)],...r.ids.map((id,i)=>[id,...r.X[i],...r.Y[i]])]));
     if(!r.metadataPredictors?.length){
