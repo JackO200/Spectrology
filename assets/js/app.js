@@ -1703,6 +1703,41 @@ json.dumps(result, allow_nan=False)
   function downloadBlob(name,blob){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.style.display='none';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);}
   function download(name,text,type='text/plain'){downloadBlob(name,new Blob([text],{type}));}
   function csvText(rows){return rows.map(row=>row.map(value=>`"${String(value??'').replaceAll('"','""')}"`).join(',')).join('\r\n');}
+  function runSummaryText(manifest=state.manifest){
+    if(!manifest)return '';
+    const settings=manifest.settings||{},alignment=manifest.alignment||{},dimensions=manifest.dimensions||{},validation=manifest.validation_design||{},group=manifest.grouped_spectral_comparison,lines=[
+      'SPECTROLOGY · ANALYSIS RUN SUMMARY',
+      `Created: ${manifest.created_at||'not recorded'}`,
+      `Analysis: ${settings.method||manifest.software?.analysis||'not recorded'}`,
+      `Inputs: ${Object.values(manifest.input_files||{}).filter(Boolean).join(' + ')||'not recorded'}`,
+      `Matched samples: ${alignment.matched_samples??dimensions.samples??'not recorded'}`,
+      `Spectral bands: ${dimensions.spectral_bands??'not recorded'}`
+    ];
+    if(settings.selected_responses?.length)lines.push(`Responses: ${settings.selected_responses.join(', ')}`);
+    if(settings.group_column)lines.push(`Comparison group: ${settings.group_column}`);
+    if(settings.signal_measure)lines.push(`Signal: ${settings.signal_measure}${settings.signal_unit?` (${settings.signal_unit})`:''}`);
+    if(settings.preprocessing)lines.push(`Preprocessing: ${settings.preprocessing}`);
+    if(settings.selected_components!=null)lines.push(`Selected PLS components: ${settings.selected_components}`);
+    if(settings.additional_predictors?.length)lines.push(`Additional predictors: ${settings.additional_predictors.map(item=>item.column).join(', ')}`);
+    if(settings.method?.includes('PLSR')){
+      lines.push(`Validation: ${settings.performance_validation||settings.validation||'not recorded'}; split by ${validation.grouping_column||'matched samples'}`);
+      if(settings.folds)lines.push(`CV folds / repeats: ${settings.folds} / ${settings.repeats||1}; seed: ${settings.seed??'not recorded'}`);
+      lines.push(`Follow-on analyses run: ${Object.entries(settings.follow_on_analyses||{}).filter(([key,value])=>key!=='correlation_test'&&value===true).map(([key])=>key.replaceAll('_',' ')).join(', ')||'none'}`);
+      for(const [name,metric] of Object.entries(manifest.metrics||{}))lines.push(`Metric · ${name}: predictive R² ${metric.r2??'—'}; Pearson r ${metric.correlation??'—'}; RMSE ${metric.rmse??'—'}${metric.unit?` ${metric.unit}`:''}; bias ${metric.bias??'—'}`);
+    }
+    if(group?.enabled){
+      lines.push(`Group comparison: ${group.group_column||settings.group_column||'not recorded'}`);
+      lines.push(`Groups: ${Object.entries(group.groups||{}).map(([name,count])=>`${name} (n=${count})`).join('; ')||'not recorded'}`);
+      lines.push(`PCA: ${group.pca_method||'not recorded'}`);
+      if(group.pls_da)lines.push(`PLS-DA: ${group.pls_da.folds||'—'} folds; accuracy ${group.pls_da.accuracy??'—'}; ${group.pls_da.split||'split not recorded'}`);
+      lines.push(`Band test: ${group.band_test||'not recorded'}`);
+    }
+    if(validation.interpretation)lines.push(`Validation interpretation: ${validation.interpretation}`);
+    lines.push('', 'Caveats:');
+    (manifest.notes||[]).forEach(note=>lines.push(`- ${note}`));
+    lines.push('', 'See run_manifest.json for the complete machine-readable settings, alignment details, software context, and results.');
+    return lines.join('\n');
+  }
   /** Export the selected full-data PLSR fit in a portable format for the local Rasterio mapper. */
   function spatialModelObject(r=state.result){
     if(!r)throw new Error('Run a PLSR model before exporting a mapping model.');
@@ -1719,7 +1754,7 @@ json.dumps(result, allow_nan=False)
     if(r.groupOnly){
       const a=r.groupAnalysis,ids=r.ids,groupKey=r.groupAnalysisColumnKey||state.activeRunConfig?.groupAnalysisColumn||'',groupSource=groupKey.startsWith('x::')?'spectra':'traits',groupField=groupKey.startsWith('x::')?groupKey.slice(3):groupKey,groupTable=state[groupSource],groupMap=new Map((groupTable?.data||[]).map(row=>[String(row[r.id]??'').trim(),row]));
       const spectrumMap=new Map((state.spectra?.data||[]).map(row=>[String(row[r.id]??'').trim(),row]));
-      add('run_manifest.json',manifest);add('analysis_engine.py',CANOPY_PYTHON_ANALYSIS);
+      add('run_manifest.json',manifest);add('RUN_SUMMARY.txt',runSummaryText());add('analysis_engine.py',CANOPY_PYTHON_ANALYSIS);
       add('matched_raw_spectra.csv',csvText([[r.id,...r.xCols],...ids.map(id=>{const row=spectrumMap.get(String(id));return [id,...r.xCols.map(column=>row?.[column]??'')];})]));
       add('matched_group_labels.csv',csvText([[r.id,groupLabel],...ids.map(id=>[id,groupMap.get(String(id))?.[groupField]??''])]));
       add('grouped_spectral_comparison.json',JSON.stringify(a,null,2));
@@ -1730,7 +1765,7 @@ json.dumps(result, allow_nan=False)
     }
     const predictions=csvText(predictionRows(r));
     if(r.groupAnalysis){const a=r.groupAnalysis;add('grouped_spectral_comparison.json',JSON.stringify(a,null,2));add('group_spectra_means_sd.csv',csvText([['band','axis_value','axis_unit',...a.classes.flatMap(name=>[name+'_mean',name+'_sd'])],...r.xCols.map((band,index)=>[band,r.xAxis.values[index],r.xAxis.unit,...a.classes.flatMap((_,group)=>[a.means[group][index],a.standardDeviations[group][index]])])]));add('group_spectral_band_anova.csv',csvText([['band','axis_value','axis_unit','one_way_anova_f_score'],...a.bandIndexes.map((index,i)=>[r.xCols[index],r.xAxis.values[index],r.xAxis.unit,a.bandF[i]])]));}
-    add('run_manifest.json',manifest);add('analysis_engine.py',CANOPY_PYTHON_ANALYSIS);add('nested_validation_predictions_by_sample.csv',predictions);
+    add('run_manifest.json',manifest);add('RUN_SUMMARY.txt',runSummaryText());add('analysis_engine.py',CANOPY_PYTHON_ANALYSIS);add('nested_validation_predictions_by_sample.csv',predictions);
     add('matched_raw_spectra.csv',csvText([['sample_id',...r.xCols],...r.ids.map((id,index)=>[id,...r.Xraw[index]])]));
     add('matched_responses.csv',csvText([['sample_id',...r.yCols.map(name=>`${name}${r.responseUnits?.[name]?` (${r.responseUnits[name]})`:''}`)],...r.ids.map((id,index)=>[id,...r.Y[index]])]));
     const covariateKeys=[r.groupColumnKey,state.activeRunConfig?.groupAnalysisColumn,r.transferStrataKey,r.transferInnerGroupKey].filter(Boolean),metadataColumns=(r.metadataPredictors||[]).map(item=>item.column);
@@ -1817,9 +1852,9 @@ fig.savefig('pls_loadings.png', dpi=300, bbox_inches='tight')
     const centralSize=central.reduce((sum,item)=>sum+item.length,0),end=new Uint8Array(22),ev=new DataView(end.buffer);u32(ev,0,0x06054b50);u16(ev,8,files.length);u16(ev,10,files.length);u32(ev,12,centralSize);u32(ev,16,offset);parts.push(...central,end);return new Blob(parts,{type:'application/zip'});
   }
   $('#downloadPredictions').addEventListener('click',()=>{const r=state.result;if(r)download('spectrology_nested_validation_predictions.csv',csvText(predictionRows(r)),'text/csv');});
-  $('#downloadGroupAnalysis').addEventListener('click',()=>{const r=state.result,a=r?.groupAnalysis;if(!a)return;const rows=[['band','axis_value','axis_unit',...a.classes.flatMap(name=>[name+'_mean',name+'_sd'])],...r.xCols.map((band,index)=>[band,r.xAxis.values[index],r.xAxis.unit,...a.classes.flatMap((_,group)=>[a.means[group][index],a.standardDeviations[group][index]])])];downloadBlob('spectrology_group_comparison.zip',zipStored([{name:'grouped_spectral_comparison.json',content:JSON.stringify(a,null,2)},{name:'group_spectra_means_sd.csv',content:csvText(rows)},{name:'group_spectral_band_anova.csv',content:csvText([['band','axis_value','axis_unit','one_way_anova_f_score'],...a.bandIndexes.map((index,i)=>[r.xCols[index],r.xAxis.values[index],r.xAxis.unit,a.bandF[i]])])}]));});
+  $('#downloadGroupAnalysis').addEventListener('click',()=>{if(!state.result?.groupAnalysis)return;downloadBlob('spectrology_group_comparison.zip',zipStored(outputFiles()));});
   $('#downloadMappingModel')?.addEventListener('click',()=>{try{download('spectrology_spatial_model.json',JSON.stringify(spatialModelObject(),null,2),'application/json');}catch(error){setNotice(error.message,'error');}});
-  $('#downloadMappingPackage')?.addEventListener('click',()=>{try{const r=state.result,model=spatialModelObject(r),matrix=[['sample_id',...r.xCols.map(name=>`X_${name}`),...r.yCols.map(name=>`Y_${name}`)],...r.ids.map((id,index)=>[id,...r.Xraw[index],...r.Y[index]])],catalog=[['band_order','source_column','axis_value','axis_unit'],...r.xCols.map((column,index)=>[index+1,column,r.xAxis.values[index],r.xAxis.unit])],files=[{name:'spectrology_spatial_model.json',content:JSON.stringify(model,null,2)},{name:'spectral_band_catalog.csv',content:csvText(catalog)},{name:'matched_calibration_matrix.csv',content:csvText(matrix)},{name:'run_manifest.json',content:JSON.stringify(state.manifest,null,2)},{name:'README.txt',content:'Spectrology local mapping inputs\n\nSelect spectrology_spatial_model.json on the Full-resolution mapping page. The model applies the final full-data PLSR calibration to compatible georeferenced raster bands. spectral_band_catalog.csv documents the calibration band coordinates and ordering. matched_calibration_matrix.csv and run_manifest.json preserve the matched training inputs and analysis provenance. Confirm raster signal scaling, nodata handling, band alignment, and the calibration domain before mapping. This package does not include the original raster scene.'}];downloadBlob('spectrology_local_mapping_inputs.zip',zipStored(files));}catch(error){setNotice(`Could not package local mapping inputs: ${error.message}`,'error');}});
+  $('#downloadMappingPackage')?.addEventListener('click',()=>{try{const r=state.result,model=spatialModelObject(r),matrix=[['sample_id',...r.xCols.map(name=>`X_${name}`),...r.yCols.map(name=>`Y_${name}`)],...r.ids.map((id,index)=>[id,...r.Xraw[index],...r.Y[index]])],catalog=[['band_order','source_column','axis_value','axis_unit'],...r.xCols.map((column,index)=>[index+1,column,r.xAxis.values[index],r.xAxis.unit])],files=[{name:'spectrology_spatial_model.json',content:JSON.stringify(model,null,2)},{name:'spectral_band_catalog.csv',content:csvText(catalog)},{name:'matched_calibration_matrix.csv',content:csvText(matrix)},{name:'run_manifest.json',content:JSON.stringify(state.manifest,null,2)},{name:'RUN_SUMMARY.txt',content:runSummaryText()},{name:'README.txt',content:'Spectrology local mapping inputs\n\nSelect spectrology_spatial_model.json on the Full-resolution mapping page. The model applies the final full-data PLSR calibration to compatible georeferenced raster bands. spectral_band_catalog.csv documents the calibration band coordinates and ordering. matched_calibration_matrix.csv and run_manifest.json preserve the matched training inputs and analysis provenance. RUN_SUMMARY.txt gives a readable overview of this calibration run. Confirm raster signal scaling, nodata handling, band alignment, and the calibration domain before mapping. This package does not include the original raster scene.'}];downloadBlob('spectrology_local_mapping_inputs.zip',zipStored(files));}catch(error){setNotice(`Could not package local mapping inputs: ${error.message}`,'error');}});
   $('#downloadManifest').addEventListener('click',()=>{if(state.manifest)download('spectrology_run_manifest.json',JSON.stringify(state.manifest,null,2),'application/json');});
   $('#downloadBundle').addEventListener('click',async()=>{const files=outputFiles();if(!files.length)return;try{if(state.mapResult){const raster=await spatialGeoTIFFBlob(),mapCanvasBlob=await new Promise((resolve,reject)=>$('#spatialMapCanvas').toBlob(blob=>blob?resolve(blob):reject(new Error('Could not render the spatial map image.')),'image/png'));files.push({name:`spatial/${state.mapResult.response.replace(/[^a-z0-9_-]+/gi,'_')}_prediction.tif`,content:new Uint8Array(await raster.arrayBuffer())},{name:'spatial/prediction_map_preview.png',content:new Uint8Array(await mapCanvasBlob.arrayBuffer())});files[0].content=JSON.stringify(state.manifest,null,2);}downloadBlob('spectrology_plsr_outputs.zip',zipStored(files));}catch(error){setNotice(`Could not package all outputs: ${error.message}`,'error');}});
   // Custom pipelines receive named Spectrology artifacts through run_spectrology(context).
