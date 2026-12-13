@@ -1,12 +1,12 @@
 # Peatland species comparison sample
 
-This compact Spectrology sample is derived from the smoothed vascular-plant spectra in Salko et al. (2024), [“Spectral properties of 16 peatland plant species and litter”](https://doi.org/10.17632/kg7627wgp6.1), Mendeley Data V1. The dataset is licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+This compact Spectrology sample is derived from the raw vascular-plant spectra in Salko et al. (2024), [“Spectral properties of 16 peatland plant species and litter”](https://doi.org/10.17632/kg7627wgp6.1), Mendeley Data V1. The dataset is licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Included rows
 
 - 144 leaf spectra: nine samples for each of 16 vascular-plant classes.
 - Adaxial-side reflectance measurements (`Side = Adaxial`, `Quantity = R`) only, to keep the comparison on one measurement type.
-- 44 wavelength columns from 350 to 2,500 nm at 50 nm intervals, sampled from the supplied Savitzky–Golay-smoothed source spectra.
+- 44 wavelength columns from 350 to 2,500 nm at 50 nm intervals, sampled from the supplied raw source spectra.
 - Site, country, date, side, quantity, source species label, and original sample ID retained as metadata.
 - `Record_ID` is `Site::Sample_ID`; this composite key is unique for the selected records. `Sample_ID` alone is not used as the record key.
 
@@ -16,11 +16,11 @@ The comparison demo assigns six samples per species to the reference set and thr
 
 ## Rebuild
 
-Download the Mendeley file `Reflectance_and_transmittance_spectra_of_16_peatland_vascular_plant_species_smoothed.csv`, then run:
+Download the Mendeley file `Reflectance_and_transmittance_spectra_of_16_peatland_vascular_plant_species_raw.csv`, then run:
 
 ```bash
 python3 tools/prepare_peatland_demo.py \
-  /path/to/Reflectance_and_transmittance_spectra_of_16_peatland_vascular_plant_species_smoothed.csv \
+  /path/to/Reflectance_and_transmittance_spectra_of_16_peatland_vascular_plant_species_raw.csv \
   examples/peatland/peatland-species-demo-data.js
 ```
 

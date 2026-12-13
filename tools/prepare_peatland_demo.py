@@ -54,7 +54,7 @@ def prepare(source: Path) -> dict[str, object]:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("source", type=Path, help="Mendeley smoothed vascular-plant CSV")
+    parser.add_argument("source", type=Path, help="Mendeley raw vascular-plant CSV")
     parser.add_argument("output", type=Path, help="Output JavaScript data module")
     args = parser.parse_args()
     dataset = prepare(args.source)
