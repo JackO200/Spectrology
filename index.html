@@ -31,7 +31,7 @@
 <div class="method-header"><div class="method-icon" aria-hidden="true">◒</div><div><div class="aside-number">METHOD IN BRIEF · PLS REGRESSION</div><h3>Why use PLSR for spectral trait prediction?</h3></div><span class="method-tag">SUPERVISED DIMENSION REDUCTION</span></div>
 <p class="method-intro">A spectrum can contain hundreds or thousands of wavelength bands, while neighboring bands often carry overlapping information. PLSR turns that wide, correlated signal into a small set of latent components chosen to covary with the measured trait. It then uses those components to estimate traits in samples with known spectra.</p>
 <figure class="plsr-figure">
-<div class="plsr-diagram-scroll"><svg class="plsr-diagram" viewBox="0 0 960 300" role="img" aria-labelledby="plsrDiagramTitle plsrDiagramDescription" xmlns="http://www.w3.org/2000/svg">
+<div class="plsr-diagram-scroll"><svg class="plsr-diagram" viewBox="0 0 960 320" role="img" aria-labelledby="plsrDiagramTitle plsrDiagramDescription" xmlns="http://www.w3.org/2000/svg">
 <title id="plsrDiagramTitle">How partial least squares regression predicts a trait from spectra</title>
 <desc id="plsrDiagramDescription">Many correlated wavelength measurements are compressed into a few PLS components selected for their relationship with a measured trait. A fitted calibration predicts the trait, and held-out samples are used to evaluate prediction.</desc>
 <defs><marker id="plsrArrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#6b8c73"/></marker></defs>
@@ -43,7 +43,7 @@
 <text class="plsr-step" x="696" y="43">03 · TRAIT PREDICTION</text><text class="plsr-label" x="696" y="69">Estimate, then evaluate</text>
 <line class="plsr-axis" x1="710" y1="190" x2="920" y2="190"/><line class="plsr-axis" x1="710" y1="92" x2="710" y2="190"/><line class="plsr-one-to-one" x1="729" y1="174" x2="899" y2="104"/><circle class="plsr-point" cx="742" cy="168" r="5"/><circle class="plsr-point" cx="768" cy="153" r="5"/><circle class="plsr-point" cx="799" cy="150" r="5"/><circle class="plsr-point" cx="828" cy="133" r="5"/><circle class="plsr-point" cx="858" cy="127" r="5"/><circle class="plsr-point" cx="885" cy="111" r="5"/><text class="plsr-small" x="733" y="211">measured Y</text><text class="plsr-small" x="821" y="211">held-out Ŷ · observed vs predicted</text>
 <path class="plsr-arrow" d="M294 124 H330" marker-end="url(#plsrArrow)"/><path class="plsr-arrow" d="M628 124 H664" marker-end="url(#plsrArrow)"/>
-<rect class="plsr-validation" x="8" y="252" width="944" height="36" rx="8"/><text class="plsr-validation-text" x="28" y="275">NESTED VALIDATION · tune component count in inner folds → score untouched outer folds → fit final model on all eligible matched samples</text>
+<rect class="plsr-validation" x="8" y="248" width="944" height="60" rx="8"/><text class="plsr-validation-text" x="480" y="272" text-anchor="middle">INNER FOLDS · select components using training samples only</text><text class="plsr-validation-text" x="480" y="292" text-anchor="middle">OUTER FOLDS · evaluate held-out samples · then refit the final model on all eligible matched samples</text>
 </svg></div>
 <figcaption>Conceptual diagram: component scores summarize spectral patterns useful for prediction; the dashed line is 1:1 agreement. Components are not individual absorption bands or proof of a causal mechanism.</figcaption>
 </figure>
