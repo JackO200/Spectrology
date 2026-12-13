@@ -4,14 +4,33 @@ Spectrology is an open spectral ecology workbench for researchers who connect fi
 
 The project is designed to make analysis choices visible and repeatable: input matching, preprocessing, response selection, validation groups, component selection, and outputs are recorded for each run. Spectrology is a research tool, not a universal calibration or sensor-correction product. Predictions depend on representative paired data and study-appropriate validation.
 
-## Start Spectrology
+## Versions and capabilities
 
-| Workflow | Start | Capabilities |
+Spectrology has a browser version and an optional local version. The interface is still opened in a web browser in both cases; the local version adds a loopback Python service for workflows that need desktop-class geospatial and Python processing.
+
+| Capability | Browser version · GitHub Pages or static site | Local version · macOS / Windows launcher |
 | --- | --- | --- |
-| Browser | Open `index.html` directly or use the GitHub Pages site. | CSV model fitting, supported scene previews, point spectra, reference comparison, TRY extracts, guided examples, and exports. Internet access is needed to load Pyodide/NumPy and optional browser readers. |
-| Local | Double-click `Spectrology.command` on macOS or `Spectrology.bat` on Windows. | Browser workflow plus local trait modeling, HDF5/NetCDF preparation, full-resolution raster prediction, ACE scene classification, and custom Python pipelines. Python 3.10+ is required. |
+| Main spectra–trait workflow | Yes. Match spectral X and numeric trait Y tables; fit multi-response PLSR; select preprocessing, validation, grouping, and optional covariates; inspect nested held-out metrics. | Yes. Same workflow and outputs. The main PLSR engine runs in the browser using Pyodide in both versions. |
+| Ecological group comparison | Yes. Compare spectra by a categorical field with group means, PCA biplot/loadings, PLS-DA, and band-wise ANOVA. | Yes. |
+| Optional ecological-scale transfer | Yes. Pairwise source → target PLSR transfer, with a directed performance matrix and optional target breakdown. | Yes. |
+| Batch runs and reproducibility exports | Yes. Sequential PLSR batch runs, predictions, tables, figures, run summary, and JSON run record. | Yes. |
+| Reference comparison and TRY lookup | Yes. Compare unknown spectra against labeled references; prepare an aligned response CSV from a user-provided authorized TRY extract. | Yes. |
+| Guided examples and data-format guidance | Yes. | Yes. |
+| GreenHyperSpectra trait prediction | No. | Yes. Fit/use the supplied reference calibration and generate trait predictions and a mapping model. |
+| Full-resolution geospatial mapping | No. Browser scene previews are not supported. | Yes. Apply compatible spectral-only calibration models to georeferenced rasters and export GeoTIFF layers; inspect map pixels and regions of interest. |
+| ACE scene classification | No. | Yes. Classify georeferenced scenes against labeled reference spectra and export class and relative-margin layers. |
+| HDF5/NetCDF preparation | No. | Yes. Inspect, crop, or resample supported GDAL-readable data to GeoTIFF. This is file preparation, not sensor correction. |
+| Custom Python pipeline after PLSR | No. | Yes. Run a user-selected Python script with named access to the completed run’s inputs and outputs. Scripts are not sandboxed. |
 
-The local launcher creates a `.venv`, installs the dependencies in `geospatial/requirements.txt` if needed, starts a loopback-only service, and opens Spectrology. Files used by the local workflows stay on the computer; temporary job files are removed when the service exits, so download results before closing it. The browser loads its Python runtime from a CDN but does not upload the analysis tables to Spectrology servers.
+### Start the browser version
+
+Open the [Spectrology GitHub Pages site](https://jacko200.github.io/Spectrology/) or serve the repository over HTTP from a static web server. Opening `index.html` directly as a `file://` URL may be blocked by browser worker security. The main calibration, classification, comparison, and TRY workflows do not require the local Python service. An internet connection is needed to load the Pyodide/NumPy runtime and any externally hosted resources. The analysis tables are processed in the browser and are not uploaded to Spectrology servers. Browser memory limits can constrain very large tables; use Spectrology Local for large geospatial scenes.
+
+### Start Spectrology Local
+
+Double-click `Spectrology.command` on macOS or `Spectrology.bat` on Windows. Python 3.10 or newer is required. On first start, the launcher creates a `.venv`, installs dependencies from `geospatial/requirements.txt`, starts a loopback-only service, and opens the interface. Internet access is needed on first setup to install packages and load the browser runtime.
+
+Local workflows process files on this computer. Temporary service job files are removed when Spectrology Local exits, so download outputs before closing it. The browser-based main workflow still runs in the browser; local-only pages send files to the loopback service on the same computer.
 
 ## License and citation
 
@@ -99,20 +118,23 @@ The results view includes the mean spectrum, response-specific metrics, observed
 
 **Download all outputs** creates a ZIP with the JSON reproducibility record, matched inputs, validation predictions, metrics, model diagnostics, tables, figures, and an HTML report. A spectral-only fit can also export a reusable mapping model and a local-mapping input package. Sequential batch runs process queued X/Y pairs one at a time and organize completed outputs by pair.
 
-## Other Spectrology pages
+## Page-by-page workflow guide
 
-| Page | What it does | Availability |
-| --- | --- | --- |
-| [Guided examples](examples.html) | Practice with compact AraDiv trait/spectra tables, Norway PFTC6 and Griffith reference spectra, and sample airborne/spaceborne scenes. The data guide identifies which files work in each workflow. | Browser and local |
-| [Reference comparison](compare.html) | Compare a batch of unknown spectra with labeled references using PLSR classification or an ACE-like diagonal-covariance score. | Browser |
-| [TRY trait lookup](try.html) | Search a user-provided, authorized TRY extract by species and prepare a mean/median species-level response CSV aligned to spectral rows. | Browser; TRY data are not fetched from the restricted database |
-| [Local trait prediction](trait-prediction.html) | Fit or use the GreenHyperSpectra reference calibration, estimate traits from wavelength-labeled spectra, and prepare a mapping model. | Local only |
-| [Full-resolution mapping](mapping.html) | Apply an exported spectral-only PLSR calibration to a georeferenced scene and write native-grid GeoTIFF trait layers. Inspect the map and pixel/ROI spectra. | Local only |
-| [ACE scene classification](ace-mapping.html) | Classify a georeferenced scene against labeled reference spectra in windows and export class IDs plus a relative ACE margin. | Local only |
-| [In-house processing](processing.html) | Inspect and prepare GDAL-readable HDF5/NetCDF data using Rasterio. The page also documents HyTools as a separate option for sensor-aware correction and harmonization. | Local preparation; HyTools is a separate package |
-| [Custom analysis](custom-analysis/README.md) | Run a user-selected Python script after PLSR, with named access to matched data, predictions, metrics, and the run manifest. | Local only; advanced feature |
+The main workflow is available in both versions. Pages that require local processing remain listed in the interface but display a service-unavailable message until Spectrology Local is running.
 
-Custom scripts run as normal Python processes under the user’s account; they are **not sandboxed**. Run only code you trust and install any required packages in Spectrology’s local Python environment. See the custom-analysis guide for the interface and supplied files.
+| Page | Function | Browser | Local |
+| --- | --- |:---:|:---:|
+| Analysis workflow | Match spectra with measured traits; run PLSR, categorical spectral comparison, optional pairwise transfer, batch fits, and export results. | ✓ | ✓ |
+| Guided examples | Explore included compact practice data and follow linked dataset-specific instructions. | ✓ | ✓ |
+| Reference comparison | Compare unknown spectra with labeled references using PLSR classification or an ACE-like diagonal-covariance score. | ✓ | ✓ |
+| TRY trait lookup | Search a user-provided, authorized TRY extract and prepare an aligned species-level response CSV. It does not query the restricted TRY database. | ✓ | ✓ |
+| GreenHyperSpectra trait prediction | Fit or use the GreenHyperSpectra reference calibration to estimate traits from wavelength-labeled spectra and prepare a mapping model. | — | ✓ |
+| Full-resolution mapping | Apply a compatible spectral-only PLSR model to georeferenced scenes; export native-grid GeoTIFF trait layers and inspect pixel/ROI spectra. | — | ✓ |
+| ACE scene classification | Classify a georeferenced scene against labeled reference spectra and export class IDs plus a relative ACE margin. | — | ✓ |
+| In-house processing | Inspect and prepare supported GDAL-readable HDF5/NetCDF inputs. HyTools is a separate package for sensor-aware correction and harmonization. | — | ✓ |
+| Custom analysis | Run a user-selected Python script after PLSR with named access to matched data, predictions, metrics, and the run manifest. | — | ✓ |
+
+Custom scripts run as normal Python processes under the user’s account; they are **not sandboxed**. Run only code you trust and install any required packages in Spectrology’s local Python environment. See the [custom-analysis guide](custom-analysis/README.md) for the interface and supplied files.
 
 ## Geospatial data: formats and limits
 
