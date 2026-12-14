@@ -1203,6 +1203,10 @@ html[data-theme="dark"] .csv-guide-grid pre{background:#17211b;color:#dce8dd}
 @media(max-width:620px){.csv-guide-grid{grid-template-columns:1fr}.csv-guide-grid article:last-child{grid-column:auto}}
 
 /* Analysis interpretation and export controls */
+.download-status{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--surface,#fff);color:var(--muted,#718075);font-size:12px;line-height:1.35}
+.download-status.is-working::before{content:"";width:14px;height:14px;flex:0 0 14px;border:2px solid #dce5d9;border-top-color:#3e704e;border-radius:50%;animation:download-status-spin .75s linear infinite}
+@keyframes download-status-spin{to{transform:rotate(360deg)}}
+html[data-theme="dark"] .download-status{--surface:#202c24;--line:#455649;--muted:#bdc9bf;color:var(--muted)}
 .analysis-roadmap{display:block;margin:0 0 14px;padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel,#fff)}
 .analysis-roadmap[hidden]{display:none!important}
 .roadmap-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px;color:var(--muted,#718075);font-size:12px}
