@@ -1242,6 +1242,27 @@ html[data-theme="dark"] .analysis-roadmap{--panel:#202c24;--surface:#18221c;--in
 html[data-theme="dark"] .analysis-roadmap li{--surface:#18221c}
 html[data-theme="dark"] .roadmap-number{background:#294636;color:#c6e4cf}
 html[data-theme="dark"] .analysis-roadmap li.is-skipped .roadmap-number{background:#2b332e;color:#c0cac2}
+/* Home results: keep the dark theme warm while maintaining readable card and plot contrast. */
+html[data-theme="dark"] .status-card-center{background:linear-gradient(115deg,#1d2922,#202c24);border-color:#3d5143;border-left-color:#86aa8b;box-shadow:0 5px 18px #050a071f;color:#e0e9e1}
+html[data-theme="dark"] .status-center-text{color:#d7e2d8}
+html[data-theme="dark"] .status-card-center .status-foot,html[data-theme="dark"] .status-card-center .status-guidance{color:#aebcaf}
+html[data-theme="dark"] .status-card-center.is-loading{background:linear-gradient(115deg,#28271f,#302a21);border-left-color:#c9a56a;box-shadow:0 6px 22px #050a072b}
+html[data-theme="dark"] .status-card-center.is-loading .status-center-text{color:#e1d2ad}
+html[data-theme="dark"] .model-output,html[data-theme="dark"] .prediction-card{background:#1b2620;border-color:#435449;color:#e4ece5}
+html[data-theme="dark"] .metric{background:#243229;border-color:#46574a;color:#e3ebe4}
+html[data-theme="dark"] .metric strong{color:#d8e8dc}
+html[data-theme="dark"] .metric label,html[data-theme="dark"] .metric small,html[data-theme="dark"] .metric-explainer p{color:#b9c8bc}
+html[data-theme="dark"] .metric-explainer summary{color:#c6ddc9}
+html[data-theme="dark"] .caution-card{background:#302a21;border:1px solid #5a4a34;border-left:4px solid #c49a60;border-radius:7px;color:#eee4d0}
+html[data-theme="dark"] .caution-card h3{color:#f0e6d2}
+html[data-theme="dark"] .caution-card p{color:#d4c9b4}
+html[data-theme="dark"] .caution-card a{color:#e3bd7c}
+html[data-theme="dark"] #spectrumPlot polyline{stroke:#a8c9ad!important}
+html[data-theme="dark"] #loadingPlot path{stroke:#dfbd79!important}
+html[data-theme="dark"] #scatterPlot circle{fill:#a8c9ad!important;stroke:#243229;stroke-width:.7}
+html[data-theme="dark"] #scatterPlot line[stroke="#356e4c"]{stroke:#a8c9ad!important}
+html[data-theme="dark"] #scatterPlot line[stroke="#d43f3a"]{stroke:#e07b72!important}
+html[data-theme="dark"] .status-dot{background:#a8c9ad;box-shadow:0 0 0 2px #1d2922}
 html[data-theme="dark"] .report-theme-picker select{--surface:#18221c;--ink:#e7eee8}
 html[data-theme="dark"] #groupLegend button{--surface:#18221c;--ink:#e7eee8;color:var(--ink)}
 html[data-theme="dark"] #groupLegend button[aria-pressed="false"]{color:#b5c0b8}
