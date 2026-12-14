@@ -1201,3 +1201,38 @@ html[data-theme="dark"] .csv-guide-grid h4{color:#e6ede7}
 html[data-theme="dark"] .csv-guide-grid pre{background:#17211b;color:#dce8dd}
 @media(max-width:900px){.csv-guide-grid{grid-template-columns:1fr 1fr}.csv-guide-grid article:last-child{grid-column:1/-1}}
 @media(max-width:620px){.csv-guide-grid{grid-template-columns:1fr}.csv-guide-grid article:last-child{grid-column:auto}}
+
+/* Analysis interpretation and export controls */
+.analysis-roadmap{display:block;margin:0 0 14px;padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel,#fff)}
+.analysis-roadmap[hidden]{display:none!important}
+.roadmap-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px;color:var(--muted,#718075);font-size:12px}
+.analysis-roadmap ol{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:7px;margin:0;padding:0}
+.analysis-roadmap li{display:grid;grid-template-columns:25px minmax(0,1fr) auto;align-items:center;gap:8px;min-width:0;padding:9px;border:1px solid var(--line);border-radius:6px;background:var(--surface,#fff)}
+.roadmap-number{display:grid;place-items:center;width:23px;height:23px;border-radius:50%;background:#e7f1e7;color:#2e7950;font:600 12px var(--mono)}
+.analysis-roadmap li.is-skipped .roadmap-number{background:#f1f2ef;color:#7c867e}
+.analysis-roadmap li b,.analysis-roadmap li small{display:block;overflow-wrap:anywhere}
+.analysis-roadmap li b{font-size:12px}.analysis-roadmap li small{margin-top:2px;color:var(--muted,#718075);font-size:11px;line-height:1.4}
+.analysis-roadmap li a,.roadmap-state{font-size:11px;white-space:nowrap}.roadmap-state{color:var(--muted,#718075)}
+.results-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:7px}
+.report-theme-picker{display:flex;align-items:center;gap:5px;color:var(--muted,#718075);font-size:11px}
+.report-theme-picker select{padding:7px;border:1px solid var(--line);border-radius:5px;background:var(--surface,#fff);color:var(--ink,#26352c)}
+.metric-explainer{margin-top:8px;border-top:1px solid var(--line);padding-top:6px;color:var(--muted,#68796e)}
+.metric-explainer summary{cursor:pointer;font-size:11px;font-weight:600;color:var(--green,#3e7150)}
+.metric-explainer p{margin:6px 0 0;font-size:12px;line-height:1.55;color:var(--muted,#68796e)}
+.metric{min-width:0}.metric-explainer p{overflow-wrap:anywhere}
+.vip-summary-intro{border-top:0;padding:0}.vip-summary-intro p{font-size:13px}
+#groupLegend button{display:inline-flex;align-items:center;gap:6px;margin:3px 4px 3px 0;padding:5px 8px;border:1px solid var(--line);border-radius:5px;background:var(--surface,#fff);color:var(--ink,#33443a);font:inherit;cursor:pointer}
+#groupLegend button[aria-pressed="false"]{opacity:.48;text-decoration:line-through}
+#groupLegend button i{width:10px;height:10px;border-radius:50%;flex:none}
+#groupSpectrumPlot circle:focus,#groupPcaPlot circle:focus,#spectrumPlot circle:focus,#scatterPlot circle:focus{outline:none;stroke:#111;stroke-width:2}
+.confidence-bands-hidden .confidence-band{display:none!important}
+.metric-explainer:focus-within,#groupLegend button:focus-visible,.analysis-roadmap a:focus-visible,.report-theme-picker select:focus-visible{outline:3px solid #d58a45;outline-offset:2px}
+@media(max-width:720px){.results-actions{justify-content:flex-start}.roadmap-heading{align-items:flex-start;flex-direction:column}.analysis-roadmap ol{grid-template-columns:1fr}.report-theme-picker{font-size:12px}}
+html[data-theme="dark"] .analysis-roadmap{--panel:#202c24;--surface:#18221c;--ink:#e7eee8;--muted:#bdc9bf}
+html[data-theme="dark"] .analysis-roadmap li{--surface:#18221c}
+html[data-theme="dark"] .roadmap-number{background:#294636;color:#c6e4cf}
+html[data-theme="dark"] .analysis-roadmap li.is-skipped .roadmap-number{background:#2b332e;color:#c0cac2}
+html[data-theme="dark"] .report-theme-picker select{--surface:#18221c;--ink:#e7eee8}
+html[data-theme="dark"] #groupLegend button{--surface:#18221c;--ink:#e7eee8;color:var(--ink)}
+html[data-theme="dark"] #groupLegend button[aria-pressed="false"]{color:#b5c0b8}
+html[data-theme="dark"] #groupSpectrumPlot circle:focus,html[data-theme="dark"] #groupPcaPlot circle:focus,html[data-theme="dark"] #spectrumPlot circle:focus,html[data-theme="dark"] #scatterPlot circle:focus{stroke:#fff}
