@@ -282,6 +282,7 @@ html[data-theme="dark"] .custom-output-grid article>b{color:#e0e9e1}
 html[data-theme="dark"] .custom-output-guide code{color:#d4e9d7}
 html[data-theme="dark"] .custom-output-guide pre{background:#111a14;color:#e5ece5;border:1px solid #536557}
 html[data-theme="dark"] .custom-editor-shell{--code-bg:#111a14;--code-ink:#e5ece5;--code-muted:#b2c1b6;--code-border:#536557;--code-keyword:#e8b4ff;--code-string:#c9ed9d;--code-number:#ffd08e;--code-comment:#b2c1b6;--code-function:#91d0ff;--code-definition:#f3d99a;--code-builtin:#91e5d9;scrollbar-color:#687b6e #111a14}
+html[data-theme="dark"] .custom-editor-shell .custom-script-editor{background:transparent;color:transparent;-webkit-text-fill-color:transparent;caret-color:var(--code-ink)}
 .custom-script-editor::-webkit-scrollbar{width:12px;height:12px}.custom-script-editor::-webkit-scrollbar-track{background:var(--code-bg)}.custom-script-editor::-webkit-scrollbar-thumb{background:#66786b;border:3px solid var(--code-bg);border-radius:8px}
 @media(max-width:700px){.custom-output-grid{grid-template-columns:1fr}.custom-editor-card.is-expanded{inset:8px}.custom-editor-card.is-expanded .custom-editor-shell{height:calc(100vh - 230px)}}
 /* Horizontal ASCII landscape: each color band is a separate row in one aligned text grid. */
