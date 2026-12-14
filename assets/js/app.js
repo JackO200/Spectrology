@@ -1881,16 +1881,17 @@ fig.savefig('pls_loadings.png', dpi=300, bbox_inches='tight')
   }
   async function initCustomPipeline(){
     const drop=$('#customScriptDrop'),picker=$('#customScriptFile'),run=$('#runCustomPipeline'),starter=$('#loadStarterScript'),editor=$('#customScriptEditor');if(!drop||!picker||!run)return;
+    const setEditorSource=(source,disabled)=>{if(!editor)return;editor.value=source;editor.disabled=disabled;editor.dispatchEvent(new Event('input',{bubbles:true}));};
     try{const response=await fetch('/api/health',{cache:'no-store'}),health=response.ok?await response.json():null;customLocalReady=health?.service==='spectrology-local'&&health?.custom_analysis_supported===true;}
     catch{customLocalReady=false;}
     const engine=$('#customEngineStatus');if(customLocalReady){engine.textContent='Spectrology Local is ready. Your script will use this computer’s Python environment.';engine.classList.add('is-ready');}
     updateCustomPipelineControls();
     const acceptScript=async file=>{
       if(!file)return;
-      if(!file.name.toLowerCase().endsWith('.py')){customScriptSource='';customScriptName='';if(editor){editor.value='';editor.disabled=true;}$('#customScriptName').textContent='Choose a .py Python script.';$('#customPipelineState').textContent='SCRIPT REQUIRED';updateCustomPipelineControls();return;}
-      if(file.size>1024*1024){customScriptSource='';customScriptName='';if(editor){editor.value='';editor.disabled=true;}$('#customScriptName').textContent='Script must be 1 MB or smaller.';$('#customPipelineState').textContent='SCRIPT TOO LARGE';updateCustomPipelineControls();return;}
-      try{customScriptSource=await file.text();customScriptName=file.name;if(editor){editor.value=customScriptSource;editor.disabled=false;}$('#customScriptName').textContent=`${file.name} · ${(file.size/1024).toFixed(1)} KB`;$('#customPipelineState').textContent='SCRIPT READY';$('#customPipelineSummary').textContent='Script loaded. Review or edit it in the preview before running; it must define run_spectrology(context) and write outputs inside context["output_dir"].';}
-      catch(error){customScriptSource='';customScriptName='';if(editor){editor.value='';editor.disabled=true;}$('#customScriptName').textContent=`Could not read script: ${error.message}`;}
+      if(!file.name.toLowerCase().endsWith('.py')){customScriptSource='';customScriptName='';setEditorSource('',true);$('#customScriptName').textContent='Choose a .py Python script.';$('#customPipelineState').textContent='SCRIPT REQUIRED';updateCustomPipelineControls();return;}
+      if(file.size>1024*1024){customScriptSource='';customScriptName='';setEditorSource('',true);$('#customScriptName').textContent='Script must be 1 MB or smaller.';$('#customPipelineState').textContent='SCRIPT TOO LARGE';updateCustomPipelineControls();return;}
+      try{customScriptSource=await file.text();customScriptName=file.name;setEditorSource(customScriptSource,false);$('#customScriptName').textContent=`${file.name} · ${(file.size/1024).toFixed(1)} KB`;$('#customPipelineState').textContent='SCRIPT READY';$('#customPipelineSummary').textContent='Script loaded. Review or edit it in the preview before running; it must define run_spectrology(context) and write outputs inside context["output_dir"].';}
+      catch(error){customScriptSource='';customScriptName='';setEditorSource('',true);$('#customScriptName').textContent=`Could not read script: ${error.message}`;}
       updateCustomPipelineControls();
     };
     editor?.addEventListener('input',()=>{customScriptSource=editor.value;customScriptName=customScriptName||'Python script';$('#customScriptName').textContent=`${customScriptName} · edited in preview`;$('#customPipelineState').textContent='SCRIPT EDITED';$('#customPipelineSummary').textContent='The visible edited source will run when you start the custom step.';updateCustomPipelineControls();});
