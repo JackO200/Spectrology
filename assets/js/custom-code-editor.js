@@ -1,108 +1,126 @@
-import { basicSetup, EditorView } from 'https://esm.sh/codemirror@6.0.2';
-import { python } from 'https://esm.sh/@codemirror/lang-python@6.2.1';
-import { HighlightStyle, syntaxHighlighting } from 'https://esm.sh/@codemirror/language@6.11.3';
-import { tags } from 'https://esm.sh/@lezer/highlight@1.2.1';
-import { Compartment, EditorState } from 'https://esm.sh/@codemirror/state@6.5.2';
+/* Small dependency-free Python editor layer: syntax colors, line numbers, and indentation. */
+(() => {
+  const textarea = document.querySelector('#customScriptEditor');
+  const card = document.querySelector('.custom-editor-card');
+  const expandButton = document.querySelector('#expandCustomEditor');
+  const formatButton = document.querySelector('#formatCustomScript');
+  if (!textarea || !card || !expandButton) return;
 
-const textarea = document.querySelector('#customScriptEditor');
-const card = document.querySelector('.custom-editor-card');
-const expandButton = document.querySelector('#expandCustomEditor');
-const formatButton = document.querySelector('#formatCustomScript');
-if (textarea && card && expandButton) {
-  try {
-    const editorHost = document.createElement('div');
-    editorHost.id = 'customCodeMirror';
-    textarea.insertAdjacentElement('afterend', editorHost);
-    let syncing = false;
-    const editableCompartment = new Compartment();
-    const pythonHighlight = HighlightStyle.define([
-      { tag: tags.keyword, color: 'var(--code-keyword)', fontWeight: '600' },
-      { tag: tags.string, color: 'var(--code-string)' },
-      { tag: tags.number, color: 'var(--code-number)' },
-      { tag: tags.comment, color: 'var(--code-comment)', fontStyle: 'italic' },
-      { tag: tags.function(tags.variableName), color: 'var(--code-function)' },
-      { tag: tags.definition(tags.variableName), color: 'var(--code-definition)' },
-      { tag: tags.typeName, color: 'var(--code-type)' },
-      { tag: tags.operator, color: 'var(--code-operator)' },
-    ]);
-    const editor = new EditorView({
-      parent: editorHost,
-      state: EditorState.create({
-        doc: textarea.value,
-        extensions: [
-          basicSetup,
-          python(),
-          EditorView.lineWrapping,
-          syntaxHighlighting(pythonHighlight),
-          EditorView.theme({
-            '&': { color: 'var(--code-ink)', backgroundColor: 'var(--code-bg)', fontSize: '13px' },
-            '.cm-content': { fontFamily: 'var(--mono)', padding: '14px 0', caretColor: 'var(--code-ink)' },
-            '.cm-gutters': { backgroundColor: 'var(--code-gutter)', color: 'var(--code-muted)', border: '0', borderRight: '1px solid var(--code-border)' },
-            '.cm-activeLineGutter, .cm-activeLine': { backgroundColor: 'var(--code-active)' },
-            '&.cm-focused': { outline: '2px solid #6d9b72', outlineOffset: '2px' },
-            '.cm-selectionBackground': { backgroundColor: 'var(--code-selection) !important' },
-          }, { dark: document.documentElement.dataset.theme === 'dark' }),
-          EditorView.updateListener.of(update => {
-            if (!update.docChanged || syncing) return;
-            syncing = true;
-            textarea.value = update.state.doc.toString();
-            textarea.dispatchEvent(new Event('input', { bubbles: true }));
-            syncing = false;
-          }),
-          editableCompartment.of(EditorView.editable.of(!textarea.disabled)),
-        ],
-      }),
-    });
-    editor.contentDOM.setAttribute('aria-label', 'Python source editor');
-    editor.contentDOM.setAttribute('aria-describedby', 'customEditorHelp');
-    card.classList.add('custom-editor-ready');
-    textarea.addEventListener('input', () => {
-      if (syncing || editor.state.doc.toString() === textarea.value) return;
-      syncing = true;
-      editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: textarea.value } });
-      syncing = false;
-    });
-    const syncDisabled = () => editor.dispatch({ effects: editableCompartment.reconfigure(EditorView.editable.of(!textarea.disabled)) });
-    new MutationObserver(syncDisabled).observe(textarea, { attributes: true, attributeFilter: ['disabled'] });
-    expandButton.addEventListener('click', () => {
-      const expanded = card.classList.toggle('is-expanded');
-      expandButton.setAttribute('aria-expanded', String(expanded));
-      expandButton.textContent = expanded ? 'Collapse editor' : 'Expand editor';
-      if (expanded) editor.focus();
-    });
-    document.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && card.classList.contains('is-expanded')) {
-        card.classList.remove('is-expanded');
-        expandButton.setAttribute('aria-expanded', 'false');
-        expandButton.textContent = 'Expand editor';
-        expandButton.focus();
-      }
-    });
-    formatButton?.addEventListener('click', async () => {
-      if (!textarea.value.trim()) return;
-      formatButton.disabled = true;
-      formatButton.textContent = 'Formatting…';
-      try {
-        const response = await fetch('/api/custom-analysis/format', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ source: textarea.value }),
-        });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(result.error || 'Python formatting is unavailable.');
-        editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: result.source } });
-        textarea.value = result.source;
-        textarea.dispatchEvent(new Event('input', { bubbles: true }));
-      } catch (error) {
-        window.alert(error.message);
-      } finally {
-        formatButton.disabled = textarea.disabled;
-        formatButton.textContent = 'Format Python';
-      }
-    });
-    new MutationObserver(() => {
-      formatButton.disabled = textarea.disabled;
-    }).observe(textarea, { attributes: true, attributeFilter: ['disabled'] });
-  } catch (error) {
-    console.warn('Python editor enhancements could not load; using the plain text editor.', error);
+  const shell = document.createElement('div');
+  shell.className = 'custom-editor-shell';
+  const gutter = document.createElement('div');
+  gutter.className = 'custom-editor-gutter';
+  gutter.setAttribute('aria-hidden', 'true');
+  const stage = document.createElement('div');
+  stage.className = 'custom-editor-stage';
+  const highlight = document.createElement('pre');
+  highlight.className = 'custom-editor-highlight';
+  highlight.setAttribute('aria-hidden', 'true');
+  const code = document.createElement('code');
+  highlight.append(code);
+  textarea.before(shell);
+  shell.append(gutter, stage);
+  stage.append(highlight, textarea);
+
+  const keywords = new Set(('False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield').split(' '));
+  const builtins = new Set(('abs all any bool dict enumerate filter float int len list map max min open print range set sorted str sum tuple zip').split(' '));
+  const escape = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  function paint(source) {
+    const tokenPattern = /#[^\n]*|"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b\d+(?:\.\d+)?(?:e[+-]?\d+)?\b|\b[A-Za-z_]\w*\b|[^\w\s]+|\s+/gi;
+    let html = '', match;
+    while ((match = tokenPattern.exec(source))) {
+      const token = match[0];
+      let kind = '';
+      if (token.startsWith('#')) kind = 'comment';
+      else if (/^["']/.test(token)) kind = 'string';
+      else if (/^\d/.test(token)) kind = 'number';
+      else if (keywords.has(token)) kind = 'keyword';
+      else if (builtins.has(token)) kind = 'builtin';
+      else if (/^[A-Za-z_]\w*$/.test(token) && /\b(?:def|class)\s+$/.test(source.slice(0, match.index))) kind = 'definition';
+      else if (/^[A-Za-z_]\w*$/.test(token) && /^\s*\(/.test(source.slice(tokenPattern.lastIndex))) kind = 'function';
+      const rendered = escape(token);
+      html += kind ? `<span class="py-${kind}">${rendered}</span>` : rendered;
+    }
+    code.innerHTML = html + (source.endsWith('\n') ? ' ' : '');
+    const count = Math.max(1, source.split('\n').length);
+    gutter.innerHTML = Array.from({ length: count }, (_, index) => `<span>${index + 1}</span>`).join('');
+    highlight.style.width = `${Math.max(stage.clientWidth, textarea.scrollWidth)}px`;
+    highlight.style.height = `${Math.max(stage.clientHeight, textarea.scrollHeight)}px`;
   }
-}
+  function syncScroll() {
+    highlight.style.transform = `translate(${-textarea.scrollLeft}px, ${-textarea.scrollTop}px)`;
+    gutter.style.transform = `translateY(${-textarea.scrollTop}px)`;
+  }
+  textarea.addEventListener('input', () => paint(textarea.value));
+  textarea.addEventListener('scroll', syncScroll, { passive: true });
+  textarea.addEventListener('keydown', event => {
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      const start = textarea.selectionStart, end = textarea.selectionEnd;
+      if (event.shiftKey) {
+        const lineStart = textarea.value.lastIndexOf('\n', start - 1) + 1;
+        const remove = textarea.value.slice(lineStart).match(/^ {1,4}/)?.[0].length || 0;
+        if (remove) {
+          textarea.setRangeText('', lineStart, lineStart + remove, 'select');
+          textarea.setSelectionRange(Math.max(lineStart, start - remove), Math.max(lineStart, end - remove));
+        }
+      } else {
+        textarea.setRangeText('    ', start, end, 'end');
+      }
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    } else if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+      const lineStart = textarea.value.lastIndexOf('\n', textarea.selectionStart - 1) + 1;
+      const indent = textarea.value.slice(lineStart, textarea.selectionStart).match(/^\s*/)?.[0] || '';
+      const previous = textarea.value.slice(lineStart, textarea.selectionStart).trimEnd();
+      const extra = previous.endsWith(':') ? '    ' : '';
+      if (indent || extra) {
+        event.preventDefault();
+        textarea.setRangeText(`\n${indent}${extra}`, textarea.selectionStart, textarea.selectionEnd, 'end');
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    }
+  });
+
+  const syncReadOnly = () => { textarea.readOnly = textarea.disabled; };
+  new MutationObserver(syncReadOnly).observe(textarea, { attributes: true, attributeFilter: ['disabled'] });
+  expandButton.addEventListener('click', () => {
+    const expanded = card.classList.toggle('is-expanded');
+    expandButton.setAttribute('aria-expanded', String(expanded));
+    expandButton.textContent = expanded ? 'Collapse editor' : 'Expand editor';
+    paint(textarea.value);
+    if (expanded) textarea.focus();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && card.classList.contains('is-expanded')) {
+      card.classList.remove('is-expanded');
+      expandButton.setAttribute('aria-expanded', 'false');
+      expandButton.textContent = 'Expand editor';
+      expandButton.focus();
+    }
+  });
+  formatButton?.addEventListener('click', async () => {
+    if (!textarea.value.trim()) return;
+    formatButton.disabled = true;
+    formatButton.textContent = 'Formatting…';
+    try {
+      const response = await fetch('/api/custom-analysis/format', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source: textarea.value }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Python formatting is unavailable.');
+      textarea.value = result.source;
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    } catch (error) {
+      window.alert(error.message);
+    } finally {
+      formatButton.disabled = textarea.disabled;
+      formatButton.textContent = 'Format Python';
+    }
+  });
+  new MutationObserver(() => { if (formatButton) formatButton.disabled = textarea.disabled; })
+    .observe(textarea, { attributes: true, attributeFilter: ['disabled'] });
+  syncReadOnly();
+  paint(textarea.value);
+  card.classList.add('custom-editor-ready');
+})();
