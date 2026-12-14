@@ -20,7 +20,7 @@ Spectrology has a browser version and an optional local version. The interface i
 | Full-resolution geospatial mapping | No. Browser scene previews are not supported. | Yes. Apply compatible spectral-only calibration models to georeferenced rasters and export GeoTIFF layers; inspect map pixels and regions of interest. |
 | ACE scene classification | No. | Yes. Classify georeferenced scenes against labeled reference spectra and export class and relative-margin layers. |
 | HDF5/NetCDF preparation | No. | Yes. Inspect, crop, or resample supported GDAL-readable data to GeoTIFF. This is file preparation, not sensor correction. |
-| Custom Python pipeline after PLSR | No. | Yes. Run a user-selected Python script with named access to the completed run’s inputs and outputs. Scripts are not sandboxed. |
+| Custom Python pipeline after PLSR | No. | Yes. Load the starter or a `.py` file into an editable Python pane with syntax colors, line numbers, indentation, expand/collapse, and Black formatting. Scripts receive named access to the completed run’s inputs and outputs; they are not sandboxed. |
 
 ### Start the browser version
 
@@ -28,7 +28,7 @@ For the browser version, open `index.html` in your web browser. The main calibra
 
 ### Start Spectrology Local
 
-Double-click `Spectrology.command` on macOS or `Spectrology.bat` on Windows. Python 3.10 or newer is required. On first start, the launcher creates a `.venv`, installs dependencies from `geospatial/requirements.txt`, starts a loopback-only service, and opens the interface. Internet access is needed on first setup to install packages and load the browser runtime.
+Double-click `Spectrology.command` on macOS or `Spectrology.bat` on Windows. Python 3.10 or newer is required. On first start, the launcher creates a `.venv`, installs dependencies from `geospatial/requirements.txt` (including the local raster tools and Black formatter), starts a loopback-only service, and opens the interface. Internet access is needed on first setup to install packages and load the browser runtime.
 
 Local workflows process files on this computer. Temporary service job files are removed when Spectrology Local exits, so download outputs before closing it. The browser-based main workflow still runs in the browser; local-only pages send files to the loopback service on the same computer.
 
@@ -116,7 +116,7 @@ Categorical spectral comparison is available alongside PLSR. Choose a group fiel
 
 The results view includes the mean spectrum, response-specific metrics, observed-versus-predicted plot, PLS loadings, optional VIP summary and spectral band–trait correlation matrix, and an optional observed/predicted heatmap. The correlation matrix is exploratory: nominal p-values are unadjusted for multiple comparisons. VIP and loadings help inspect model associations; they do not by themselves identify causal chemistry.
 
-**Download all outputs** creates a ZIP with the JSON reproducibility record, matched inputs, validation predictions, metrics, model diagnostics, tables, figures, and an HTML report. A spectral-only fit can also export a reusable mapping model and a local-mapping input package. Sequential batch runs process queued X/Y pairs one at a time and organize completed outputs by pair.
+**Download all outputs** creates a ZIP with the JSON reproducibility record, a readable run summary, matched inputs, nested held-out predictions, response metrics, component-selection diagnostics, model loadings, selected follow-on analyses, tables, figures, and an HTML report. Optional files appear only when their analysis was run. A spectral-only fit can also export a reusable mapping model and a local-mapping input package. Sequential batch runs process queued X/Y pairs one at a time and organize completed outputs by pair.
 
 ## Page-by-page workflow guide
 
@@ -134,7 +134,13 @@ The main workflow is available in both versions. Pages that require local proces
 | In-house processing | Inspect and prepare supported GDAL-readable HDF5/NetCDF inputs. HyTools is a separate package for sensor-aware correction and harmonization. | — | ✓ |
 | Custom analysis | Run a user-selected Python script after PLSR with named access to matched data, predictions, metrics, and the run manifest. | — | ✓ |
 
-Custom scripts run as normal Python processes under the user’s account; they are **not sandboxed**. Run only code you trust and install any required packages in Spectrology’s local Python environment. See the [custom-analysis guide](custom-analysis/README.md) for the interface and supplied files.
+### Custom Python pipeline
+
+After a successful PLSR run, Spectrology Local can pass the run to a custom Python script. Load the built-in starter or choose a `.py` file; the in-page editor lets you review and edit the actual source that will run. The editor includes Python syntax colors, line numbers, automatic indentation, and an expanded view. **Format Python** applies Black formatting. The formatter parses and reformats source but does not execute it.
+
+The script entry point is `run_spectrology(context)`. Spectrology exposes named input paths in `context["files"]`, run settings in `context["manifest"]`, and a destination folder in `context["output_dir"]`. Core inputs include `run_manifest.json`, `matched_raw_spectra.csv`, `matched_responses.csv`, `matched_model_matrix.csv`, `nested_validation_predictions.csv`, `response_metrics.csv`, component diagnostics, and PLS loadings. VIP scores, band–trait correlations, and pairwise transfer results are included when those analyses were run. The output guide in the app and [custom-analysis documentation](custom-analysis/README.md) describe each file and give a Python example.
+
+Use the nested held-out predictions for residual inspection and follow-on summaries, not as an independent test set. Keep tuning and feature selection inside training folds when estimating performance, and preserve sample IDs, response units, band labels, and relevant manifest settings in derived outputs. Save deliverables inside `context["output_dir"]`; Spectrology collects them with the script log in a downloadable ZIP. Custom scripts run as normal Python processes under the user’s account and are **not sandboxed**. Run only code you trust and install any other required packages in Spectrology’s local Python environment.
 
 ## Geospatial data: formats and limits
 
@@ -177,7 +183,7 @@ The primary PLSR calculations are in the clearly marked `SPECTROLOGY_PYTHON_ANAL
 
 These references informed the model explanation, spectral ecology context, validation guidance, visualizations, or practice workflows. They do not prescribe a universally correct study design.
 
-- Asner, G. P., et al. (2011). [Spectroscopy of spectrology chemicals in humid tropical forests](https://doi.org/10.1016/j.rse.2011.08.020). *Remote Sensing of Environment*, 115(12), 3587–3598.
+- Asner, G. P., et al. (2011). [Spectroscopy of canopy chemicals in humid tropical forests](https://doi.org/10.1016/j.rse.2011.08.020). *Remote Sensing of Environment*, 115(12), 3587–3598.
 - Burnett, A. C., et al. (2021). [A best-practice guide to predicting plant traits from leaf-level hyperspectral data using partial least squares regression](https://doi.org/10.1093/jxb/erab295). *Journal of Experimental Botany*, 72(18), 6175–6189.
 - Couture, J. J., et al. (2016). [Spectroscopic determination of ecologically relevant plant secondary metabolites](https://doi.org/10.1111/2041-210X.12596). *Methods in Ecology and Evolution*, 7, 1402–1412.
 - Geladi, P., & Kowalski, B. R. (1986). [Partial least-squares regression: A tutorial](https://doi.org/10.1016/0003-2670(86)80028-9). *Analytica Chimica Acta*, 185, 1–17.
