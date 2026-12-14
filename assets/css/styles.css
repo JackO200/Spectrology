@@ -203,7 +203,7 @@ body{font-size:16px}
 .custom-script-editor:disabled{opacity:.72;cursor:not-allowed}
 .custom-editor-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .custom-editor-actions .outline-btn{padding:7px 10px;font-size:11px}
-.custom-editor-shell{--code-bg:#17211b;--code-ink:#e5ece5;--code-muted:#a8b8ab;--code-border:#536557;--code-keyword:#e5a7ff;--code-string:#b9df91;--code-number:#ffc77d;--code-comment:#a8b8ab;--code-function:#85caff;--code-definition:#f0d18a;--code-builtin:#83ddd0;position:relative;display:flex;min-height:460px;overflow:hidden;border:1px solid var(--code-border);border-radius:5px;background:var(--code-bg)}
+.custom-editor-shell{--code-bg:#17211b;--code-ink:#e5ece5;--code-muted:#a8b8ab;--code-border:#536557;--code-keyword:#e5a7ff;--code-string:#b9df91;--code-number:#ffc77d;--code-comment:#a8b8ab;--code-function:#85caff;--code-definition:#f0d18a;--code-builtin:#83ddd0;position:relative;display:flex;flex:0 0 460px;height:460px;min-height:460px;box-sizing:border-box;overflow:hidden;border:1px solid var(--code-border);border-radius:5px;background:var(--code-bg);color-scheme:dark;scrollbar-color:#63756a #1a241e}
 .custom-editor-gutter{position:relative;z-index:2;flex:0 0 48px;padding:14px 8px 14px 0;border-right:1px solid #536557;color:var(--code-muted);text-align:right;font:12px/1.6 var(--mono);user-select:none;pointer-events:none}
 .custom-editor-gutter span{display:block;height:1.6em}
 .custom-editor-stage{position:relative;flex:1;min-width:0;height:460px;overflow:hidden}
@@ -216,7 +216,8 @@ body{font-size:16px}
 .custom-script-editor:disabled{opacity:1;cursor:not-allowed}
 .py-keyword{color:var(--code-keyword);font-weight:600}.py-string{color:var(--code-string)}.py-number{color:var(--code-number)}.py-comment{color:var(--code-comment);font-style:italic}.py-function{color:var(--code-function)}.py-definition{color:var(--code-definition)}.py-builtin{color:var(--code-builtin)}
 .custom-editor-card.is-expanded{position:fixed;z-index:1000;inset:18px;display:flex;flex-direction:column;overflow:auto;box-shadow:0 20px 80px #0008}
-.custom-editor-card.is-expanded .custom-editor-shell,.custom-editor-card.is-expanded .custom-editor-stage{min-height:0;height:calc(100vh - 190px);flex:1}
+.custom-editor-card.is-expanded .custom-editor-shell{flex:1 1 auto;height:calc(100vh - 190px);min-height:0}
+.custom-editor-card.is-expanded .custom-editor-stage{height:100%;min-height:0}
 body:has(.custom-editor-card.is-expanded){overflow:hidden}
 .custom-output-guide{margin-top:14px;border:1px solid #dfe6dc;border-radius:5px;background:#f8faf6;color:#5f6e62;font-size:13px;line-height:1.6}
 .custom-output-guide>summary{padding:12px 14px;cursor:pointer;color:#41684a;font-weight:700}
@@ -280,8 +281,9 @@ html[data-theme="dark"] .custom-output-grid article{background:#1b2620;border-co
 html[data-theme="dark"] .custom-output-grid article>b{color:#e0e9e1}
 html[data-theme="dark"] .custom-output-guide code{color:#d4e9d7}
 html[data-theme="dark"] .custom-output-guide pre{background:#111a14;color:#e5ece5;border:1px solid #536557}
-html[data-theme="dark"] .custom-editor-shell{--code-bg:#111a14;--code-ink:#e5ece5;--code-muted:#b2c1b6;--code-border:#536557;--code-keyword:#e8b4ff;--code-string:#c9ed9d;--code-number:#ffd08e;--code-comment:#b2c1b6;--code-function:#91d0ff;--code-definition:#f3d99a;--code-builtin:#91e5d9}
-@media(max-width:700px){.custom-output-grid{grid-template-columns:1fr}.custom-editor-card.is-expanded{inset:8px}.custom-editor-card.is-expanded .custom-editor-shell,.custom-editor-card.is-expanded .custom-editor-stage{height:calc(100vh - 230px)}}
+html[data-theme="dark"] .custom-editor-shell{--code-bg:#111a14;--code-ink:#e5ece5;--code-muted:#b2c1b6;--code-border:#536557;--code-keyword:#e8b4ff;--code-string:#c9ed9d;--code-number:#ffd08e;--code-comment:#b2c1b6;--code-function:#91d0ff;--code-definition:#f3d99a;--code-builtin:#91e5d9;scrollbar-color:#687b6e #111a14}
+.custom-script-editor::-webkit-scrollbar{width:12px;height:12px}.custom-script-editor::-webkit-scrollbar-track{background:var(--code-bg)}.custom-script-editor::-webkit-scrollbar-thumb{background:#66786b;border:3px solid var(--code-bg);border-radius:8px}
+@media(max-width:700px){.custom-output-grid{grid-template-columns:1fr}.custom-editor-card.is-expanded{inset:8px}.custom-editor-card.is-expanded .custom-editor-shell{height:calc(100vh - 230px)}}
 /* Horizontal ASCII landscape: each color band is a separate row in one aligned text grid. */
 .ascii-art{height:264px;isolation:isolate;background:#080f13;color:#b4c8c0}
 .ascii-art:before{content:none}
