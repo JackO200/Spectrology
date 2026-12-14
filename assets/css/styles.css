@@ -1211,8 +1211,12 @@ html[data-theme="dark"] .csv-guide-grid pre{background:#17211b;color:#dce8dd}
 /* Analysis interpretation and export controls */
 .download-status{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--surface,#fff);color:var(--muted,#718075);font-size:12px;line-height:1.35}
 .download-status.is-working::before{content:"";width:14px;height:14px;flex:0 0 14px;border:2px solid #dce5d9;border-top-color:#3e704e;border-radius:50%;animation:download-status-spin .75s linear infinite}
+.save-output-dialog{width:min(92vw,440px);border:1px solid #dce5d9;border-radius:10px;padding:0;background:#fff;color:#2d3931;box-shadow:0 20px 70px #10181255}
+.save-output-dialog::backdrop{background:#10181288;backdrop-filter:blur(2px)}
+.save-output-dialog form{padding:22px}.save-output-dialog h2{margin:0 0 7px;font-size:20px}.save-output-dialog p{margin:0 0 16px;color:#718077;font-size:13px;line-height:1.55}.save-output-dialog label{display:grid;gap:6px;color:#526257;font-size:12px}.save-output-dialog input{width:100%;padding:10px 11px;border:1px solid #dce5d9;border-radius:5px;background:#fff;color:#2d3931;font:14px var(--sans)}.save-output-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:18px}.save-output-actions .primary-btn{font-size:12px;padding:10px 13px}.save-output-actions .outline-btn{padding:8px 10px}
 @keyframes download-status-spin{to{transform:rotate(360deg)}}
 html[data-theme="dark"] .download-status{--surface:#202c24;--line:#455649;--muted:#bdc9bf;color:var(--muted)}
+html[data-theme="dark"] .save-output-dialog{background:#202c24;border-color:#455649;color:#e3ebe4}html[data-theme="dark"] .save-output-dialog p,html[data-theme="dark"] .save-output-dialog label{color:#bdc9bf}html[data-theme="dark"] .save-output-dialog input{background:#18221c;border-color:#536557;color:#e3ebe4}
 .analysis-roadmap{display:block;margin:0 0 14px;padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel,#fff)}
 .analysis-roadmap[hidden]{display:none!important}
 .roadmap-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px;color:var(--muted,#718075);font-size:12px}
